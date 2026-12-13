@@ -539,11 +539,10 @@ def widget():
                    "name": (("Launch train" if e.get("fresh") else "Satellite string") if kind == "train" else (e.get("names") or ["Starlink"])[0]),
                    "max_el": e["max_el"], "from": e["from"], "to": e["to"]})
     for p in S.others.passes:
-        if p.get("eye") and p["end"] >= now:
+        if p.get("eye") and p["end"] >= now and p["start"] < now + 24 * 3600:   # stations are predicted 2 days out
             ev.append({"start": p["start"], "end": p["end"], "kind": "station", "fresh": False, "name": p["name"],
                        "max_el": p["max_el"], "from": p["from"], "to": p["to"]})
-    # the naked-eye ones first (space stations, fresh launch trains), then the rest, each by time
-    ev.sort(key=lambda e: (0 if e["kind"] == "station" or (e["kind"] == "train" and e["fresh"]) else 1, e["start"]))
+    ev.sort(key=lambda e: e["start"])   # time order: the widget takes the first as "next" and times its refreshes by these
     ll = feeds.launches() or {}
     nl = next((l for l in ll.get("upcoming", []) if l.get("net") and l["net"] > now - 1800), None)
     st = S.status or {}
