@@ -69,7 +69,7 @@ final class SkyNative: NSObject {
         func num(_ k: String) -> Double? { (m[k] as? NSNumber)?.doubleValue }
         func str(_ k: String, _ max: Int) -> String { String(((m[k] as? String) ?? "").prefix(max)) }
         guard let s = num("start"), let e = num("end"), e > Date().timeIntervalSince1970, e >= s,
-              s < Date().timeIntervalSince1970 + 12 * 3600 else {
+              e < Date().timeIntervalSince1970 + 8 * 3600 else {          // iOS ends a Live Activity after 8 hours
             call("__skyNative", ["type": "activity", "state": "error", "detail": "that pass is over or too far ahead"]); return
         }
         let attrs = PassAttributes(name: str("name", 40).isEmpty ? "Satellite pass" : str("name", 40), kind: str("kind", 12),

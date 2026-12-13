@@ -132,7 +132,7 @@ struct DomeWidgetView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 6) {
-                Text("YOU CAN SEE").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                Text("LOOK UP FOR").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
                 if upcoming.isEmpty { Text("Nothing bright soon").font(.caption2).foregroundStyle(.secondary) }
                 ForEach(upcoming.prefix(s.launch == nil ? 3 : 2), id: \.self) { p in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -218,23 +218,23 @@ struct PassLockView: View {
     let stale: Bool
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon(a.kind)).font(.title).foregroundStyle(gold)
-            VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: icon(a.kind)).foregroundStyle(gold)
                 Text(a.name).font(.headline).foregroundStyle(.white).lineLimit(1)
-                if stale {
-                    Text("That pass is over.").font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    (Text("Look \(a.from) at ") + Text(a.start, style: .time) + Text(", up to \(a.maxEl)°"))
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                    (Text("Gone toward the \(a.to) by ") + Text(a.end, style: .time))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                if !stale {
+                    countdown(a).font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(cyan).multilineTextAlignment(.trailing).frame(maxWidth: 130, alignment: .trailing)
                 }
             }
-            Spacer(minLength: 0)
-            if !stale {
-                countdown(a).font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(cyan).multilineTextAlignment(.trailing).frame(maxWidth: 110)
+            if stale {
+                Text("That pass is over.").font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                (Text("Look \(a.from) at ") + Text(a.start, style: .time) + Text(", up to \(a.maxEl)° high"))
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.85)
+                (Text("Gone toward the \(a.to) by ") + Text(a.end, style: .time))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
             }
         }
         .padding(16)

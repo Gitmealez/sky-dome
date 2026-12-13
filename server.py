@@ -542,14 +542,16 @@ def widget():
         if p.get("eye") and p["end"] >= now:
             ev.append({"start": p["start"], "end": p["end"], "kind": "station", "fresh": False, "name": p["name"],
                        "max_el": p["max_el"], "from": p["from"], "to": p["to"]})
-    ev.sort(key=lambda e: e["start"])
+    # the naked-eye ones first (space stations, fresh launch trains), then the rest, each by time
+    ev.sort(key=lambda e: (0 if e["kind"] == "station" or (e["kind"] == "train" and e["fresh"]) else 1, e["start"]))
     ll = feeds.launches() or {}
     nl = next((l for l in ll.get("upcoming", []) if l.get("net") and l["net"] > now - 1800), None)
     st = S.status or {}
     return {
         "t": now,
         "dish_online": now - S.last_ok < 10,
-        "lock": {"name": lock["name"], "el": round(lock["el"]), "dir": passes.compass(lock["az"])} if lock else None,
+        "lock": {"name": lock["name"], "el": round(lock["el"]), "dir": passes.compass(lock["az"])}
+                if lock and lock.get("name") and lock.get("az") is not None and lock.get("el") is not None else None,
         "overhead": len(S.visible),
         "blocked_pct": _blocked_pct(),     # the same number as Trees & roof (the dish's own figure counts time, not sky)
         "signal": st.get("signalQuality"),

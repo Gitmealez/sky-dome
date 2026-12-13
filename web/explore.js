@@ -369,7 +369,7 @@ export function initExplore(K) {
   function laButton(row) {
     body.querySelector(".ev-la")?.remove();
     const e = allEvents().find((x) => x.id === X.sel), now = Date.now() / 1000;
-    if (!e || !native || !window.__skyApp?.liveActivity || e.end < now || e.start > now + 12 * 3600) return;
+    if (!e || !native || !window.__skyApp?.liveActivity || e.end < now || e.end > now + 7.5 * 3600) return;   // iOS ends a Live Activity after 8 h
     const btn = document.createElement("button");
     btn.className = "ex-cta ev-la";
     btn.textContent = "⏱ Count down on my Lock Screen";
@@ -401,6 +401,7 @@ export function initExplore(K) {
     body.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => act(b.dataset.act, b.dataset.arg)));
     body.querySelectorAll("[data-lesson]").forEach((b) => b.addEventListener("click", () => act(...LESSONS[+b.dataset.lesson].act)));
     tick();
+    if (X.sel) { const row = [...body.querySelectorAll("[data-ev]")].find((b) => b.dataset.ev === X.sel); if (row) laButton(row); }   // after a re-render
     body.querySelectorAll("[data-ev]").forEach((b) => b.addEventListener("click", () => {
       X.sel = X.sel === b.dataset.ev ? null : b.dataset.ev;
       body.querySelectorAll("[data-ev]").forEach((x) => x.classList.toggle("on", x.dataset.ev === X.sel));
