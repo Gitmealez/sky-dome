@@ -20,3 +20,8 @@ secrets/
 
 # App Store screenshots (big binaries; kept on this Mac)
 store/screenshots/
+
+# relay
+relay/node_modules/
+relay/.wrangler/
+relay/.dev.vars

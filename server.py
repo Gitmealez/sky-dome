@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import dish, feeds, fleet, insights, others, passes, planes, radar
+from backend import dish, feeds, fleet, insights, others, passes, planes, radar, relay
 from backend.alerts import Alerts
 from backend.push import Push
 from backend.config import DATA, WEB, settings
@@ -74,6 +74,7 @@ class State:
         self.fleet_summary: dict | None = None
         self.fleet_mtime = 0.0
         self.planes = planes.from_env(settings.lat, settings.lon, settings.alt_m)   # USB ADS-B receiver, if any
+        self.relay = relay.from_env(settings.lat, settings.lon)   # public live-demo feed, off unless .env sets it
         self.others = others.Others()           # stations, Hubble, Kuiper, OneWeb: never in self.orb (the lock matcher's)
         self.others_visible: list[dict] = []
         self.others_json: bytes | None = None
@@ -175,6 +176,11 @@ async def tick() -> None:
         frame["others"] = S.others_visible
     S.last_frame = frame
     await broadcast(frame)
+    if S.relay:
+        try:
+            S.relay.feed(t, True, sq, lock, hand, S.fleet_gz, beam, S.visible)
+        except Exception as exc:   # the live-demo feed never disturbs the dome
+            S.relay.state["last_error"] = type(exc).__name__
 
 
 async def broadcast(msg: dict) -> None:
@@ -201,6 +207,11 @@ async def poller() -> None:
         except Exception as exc:  # dish timeouts, transient gRPC errors: keep going
             S.last_error = f"{type(exc).__name__}: {exc}"[:300]
             backoff = min(10.0, backoff * 1.5)
+            if S.relay:
+                try:
+                    S.relay.feed(time.time(), False, None, None, [], None)
+                except Exception:
+                    pass
             await broadcast({"type": "status", "t": time.time(), "dish_ok": False, "error": S.last_error})
         await asyncio.sleep(max(0.05, backoff - (time.monotonic() - t0)))
 
@@ -394,6 +405,7 @@ def health():
                               "time_offset_s": S.sky.tf.time_offset_s},
         "baseline": S.storm.status(),
         "planes": S.planes.status(),
+        "relay": S.relay.status() if S.relay else {"on": False},
         "map_events_total": S.sky.total_events,
         "map_observed_now": int((S.sky.snr >= 0).sum()) if S.sky.snr is not None else None,
         "map_resets": S.map_resets[-5:],

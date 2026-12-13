@@ -2,7 +2,12 @@
 // skydome-demo: scheme) and ?demo=1 turn it on. Everything comes from demo/data.json (tools/make_demo.py):
 // a public park, a made-up backyard and dish, and the public Starlink orbits, moved live here. Nothing in
 // it is the real dish's data or location. It must load before app.js (index.html lists it first).
+// The live demo: when LIVE_URL's relay (relay/worker.js) has a fresh feed from the developer's dish, the dome
+// moves to that dish's area (rounded to about 10 km by the Mac) and follows its real satellite link. The relay
+// only carries the area, online, signal, the satellite it's on and recent switches; the sky is computed here.
+// Trees & roof, Tonight and the dish's day stay the made-up samples. ?madeup=1 skips the live feed.
 const ON = location.protocol === "skydome-demo:" || new URLSearchParams(location.search).has("demo");
+const LIVE_URL = "https://sky-dome-relay.oatmeal-hand.workers.dev";   // the live-demo relay (relay/); empty = always the made-up dish
 
 if (ON) {
   window.__skyDemo = true;
@@ -14,6 +19,7 @@ if (ON) {
   const handoffs = [], fades = [];
   const localLog = [];
   let slot = null, lockIdx = null, lockStart = 0, lockErr = 0, runner = 0, prev = null, satsCache = null, satsT = 0;
+  let live = null, idIndex = new Map();   // the developer's dish feed, when the demo is live
   const uptime0 = 3 * 86400 + 7 * 3600 + 1234;
   const t0 = Date.now() / 1000;
 
@@ -123,9 +129,21 @@ if (ON) {
   }
   function frame() {
     const t = Date.now() / 1000;
+    if (live && !liveFresh(t)) {                 // stale: say so, then after a minute go back to the made-up dish
+      live.staleSince ??= t;
+      if (t - live.staleSince > 60) { const u = new URL(location.href); u.searchParams.set("madeup", "1"); location.replace(u.href); }
+      return { type: "status", t, dish_ok: false, error: "The developer's dish isn't sending right now" };
+    }
+    if (live) live.staleSince = null;
     const pos = positions(t);
-    const s = Math.floor((t - 12) / 15), slotStart = 12 + s * 15;
-    if (s !== slot) {
+    let s = Math.floor((t - 12) / 15), slotStart = 12 + s * 15;
+    if (live) {                                  // follow the real dish: its satellite, signal and switches
+      const id = live.lock?.id ?? live.guess, i = id != null ? idIndex.get(id) : undefined;
+      lockIdx = i ?? null; lockStart = live.lock?.since ?? t; slot = s; slotStart = live.lock ? lockStart - 3 : t - 1.5;   // a guess: beam, no lock
+      if (lockErr === 0) { lockErr = 0.6; runner = 3.4; }
+      handoffs.length = 0;
+      for (const w of live.switches || []) handoffs.push({ t: w.t, from_id: w.from, from_name: nameOf(w.from), to_id: w.to, to_name: nameOf(w.to), duration_s: 14, err_deg: 0.6 });
+    } else if (s !== slot) {
       const next = pickSatellite(pos);
       if (next != null && lockIdx != null && prev === slot && next !== lockIdx) {
         handoffs.push({ t: +(slotStart + 1).toFixed(2), from_id: E.ids[lockIdx], from_name: E.names[lockIdx], to_id: E.ids[next], to_name: E.names[next],
@@ -138,7 +156,7 @@ if (ON) {
     }
     const p = lockIdx != null ? pos[lockIdx] : null;
     const locked = p && t - slotStart >= 3 && p.el > 10;
-    const sq = Math.random() > 0.12 ? 1 : +(0.86 + Math.random() * 0.12).toFixed(2);
+    const sq = live ? (live.sq ?? 1) : Math.random() > 0.12 ? 1 : +(0.86 + Math.random() * 0.12).toFixed(2);
     const newEvents = [];
     let cell = null;
     if (p && t - slotStart >= 1) {
@@ -165,7 +183,7 @@ if (ON) {
       dish: { az: 4.6, el: 76.8, tilt: 13.2, attitude_unc: 0.61, attitude_state: "FILTER_CONVERGED", desired_az: 4.4, desired_el: 76.5,
         gps_sats: 13, gps_valid: true, signal_quality: sq, snr_above_floor: true, obstructed_frac: 0.041, disablement: "OKAY",
         quaternion: { qScalar: 0.6181, qX: -0.0742, qY: 0.0951, qZ: 0.7768 }, uptime_s: String(Math.round(uptime0 + t - t0)),
-        software: "demo", q_bore_az: 4.6, q_bore_el: 76.8 },
+        software: live ? "live demo" : "demo", q_bore_az: 4.6, q_bore_el: 76.8 },
       lock: locked ? { norad_id: E.ids[p.i], name: E.names[p.i], az: +p.az.toFixed(2), el: +p.el.toFixed(2), range_km: +p.rng.toFixed(1),
         alt_km: +(Math.hypot(p.x, p.y, p.z) - 6378.137).toFixed(1), err_deg: +lockErr.toFixed(2), runner_up_deg: +runner.toFixed(2),
         cells: Math.round(t - lockStart), since: +lockStart.toFixed(2), last_cell_age_s: +(Math.random() * 0.9).toFixed(1) } : null,
@@ -190,7 +208,8 @@ if (ON) {
         }
       }
     }
-    f.planes = demoPlanes(t); f.planes_rx = { state: "ok", count: f.planes.length, heard: f.planes.length + 3, demo: true };
+    if (live) f.planes_rx = { state: "none", demo: true };   // made-up flights would look real over a real dish's area
+    else { f.planes = demoPlanes(t); f.planes_rx = { state: "ok", count: f.planes.length, heard: f.planes.length + 3, demo: true }; }
     return f;
   }
 
@@ -314,7 +333,44 @@ if (ON) {
     env = new Map(d.skymap.cells.map((c) => [c[0], c[2]]));
     base = new Map(d.skymap.cells.map((c) => [c[0], c[1]]));
     observed = env.size;
-  });
+    indexIds();
+  }).then(() => LIVE_URL && !new URLSearchParams(location.search).has("madeup") ? startLive() : null);
+
+  // ---------------------------------------------------------------- the live demo (the developer's dish, via the relay)
+  function indexIds() { idIndex = new Map(E.ids.map((id, i) => [id, i])); }
+  const nameOf = (id) => { const i = idIndex.get(id); return i != null ? E.names[i] : `STARLINK ${id}`; };
+  const liveFresh = (t) => live.online && t - live.got + (live.age_s || 0) < 75;
+  async function relay(path, ms) {
+    const c = new AbortController(), tm = setTimeout(() => c.abort(), ms);
+    try { const r = await realFetch(LIVE_URL + path, { signal: c.signal, cache: "no-store" }); return r.ok ? await r.json() : null; }
+    catch { return null; } finally { clearTimeout(tm); }
+  }
+  function geoArc() {                         // the geostationary belt as seen from the live area
+    const out = [], g = 42164.0, lon0 = data.meta.lon;
+    for (let dl = -80; dl <= 80; dl += 2) {
+      const l = (lon0 + dl) * D2R, x = g * Math.cos(l), y = g * Math.sin(l);
+      const dx = x - obs[0], dy = y - obs[1], dz = -obs[2];
+      const ee = enuM[0][0] * dx + enuM[0][1] * dy, nn = enuM[1][0] * dx + enuM[1][1] * dy + enuM[1][2] * dz, uu = enuM[2][0] * dx + enuM[2][1] * dy + enuM[2][2] * dz;
+      const el = Math.asin(uu / Math.hypot(ee, nn, uu)) * R2D;
+      if (el > 0) out.push([+(((Math.atan2(ee, nn) * R2D) + 360) % 360).toFixed(2), +el.toFixed(2)]);
+    }
+    return out;
+  }
+  async function startLive() {
+    const l = await relay("/v1/live", 4000);
+    if (!l || l.none || !l.area || !(l.age_s < 75) || !l.online) return;
+    const el = await relay("/v1/elements", 9000);           // fresh public orbits; the bundled ones age
+    if (el?.ids?.length && el.t0) { data.constellation = el; E = E1 = el; indexIds(); }
+    live = { ...l, got: Date.now() / 1000 };
+    data.meta = { ...data.meta, lat: l.area.lat, lon: l.area.lon, live: true };
+    [obs, enuM] = observer(l.area.lat, l.area.lon, 0);
+    data.meta.geo_arc = geoArc();
+    geo = data.meta.geo_arc.map(([a, e]) => enuOf(a, e));
+    satsCache = null;
+    window.__skyLive = true;
+    document.documentElement.classList.add("live-demo");
+    setInterval(async () => { const n = await relay("/v1/live", 4000); if (n && !n.none && n.area) live = { ...n, got: Date.now() / 1000, staleSince: live.staleSince }; }, 10000);
+  }
   window.fetch = async (input, opt) => {
     const url = new URL(typeof input === "string" ? input : input.url, location.href);
     if (!url.pathname.startsWith("/api/") || url.pathname.startsWith("/api/radar/")) return realFetch(input, opt);
@@ -327,9 +383,8 @@ if (ON) {
   class DemoSocket {
     constructor() {
       this.readyState = 0;
+      setTimeout(() => { this.readyState = 1; this.onopen?.({}); }, 0);   // "connected" at once: loading the live feed isn't "offline"
       ready.then(() => {
-        this.readyState = 1;
-        this.onopen?.({});
         const tick = () => this.readyState === 1 && this.onmessage?.({ data: JSON.stringify(frame()) });
         tick();
         this.timer = setInterval(tick, 1000);

@@ -1,8 +1,8 @@
 import WebKit
 
 /// The demo (App Review, anyone without a dish): serves the page bundled in the app, the "web" folder,
-/// at skydome-demo://app/... . web/demo.js then plays the server's part with made-up data, so nothing
-/// leaves the phone except the 3D library from its CDN, the same as the live page.
+/// at skydome-demo://app/... . web/demo.js then plays the server's part (the live-demo relay feed, else made-up data), so nothing
+/// leaves the phone; it only reads the 3D library from its CDN and the relay's public feed.
 final class DemoSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "skydome-demo"
     private let root = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true).standardizedFileURL

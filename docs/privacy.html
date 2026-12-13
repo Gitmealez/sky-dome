@@ -10,7 +10,7 @@
 <main>
 <nav><b>Sky Dome</b><a href="./">Support</a><a href="privacy.html">Privacy</a><a href="https://github.com/Gitmealez/sky-dome">Code</a></nav>
 <h1>Privacy policy</h1>
-<p class="dim">Effective December 13, 2026 (widget and Live Activity added for version 1.1). Applies to the Sky Dome iPhone app and the Sky Dome server.</p>
+<p class="dim">Effective December 13, 2026 (widget and Live Activity added for version 1.1; live demo feed added for version 1.2). Applies to the Sky Dome iPhone app and the Sky Dome server.</p>
 
 <div class="card"><b>In short:</b> Sky Dome collects no personal data. There are no accounts, ads, analytics or
 tracking, and nothing is sent to the developer. Your dish data stays on your own Mac; the iPhone app talks to
@@ -33,7 +33,7 @@ jsDelivr sees the request and your IP address (<a href="https://www.jsdelivr.com
 <li><b>Widget and Live Activity:</b> the Home and Lock Screen widget asks your own server for a short summary
 (satellites overhead, the next passes, the next launch), using the same key, which it reads from the iPhone's
 Keychain. A pass countdown you start on the Lock Screen is made on the iPhone and sent nowhere.</li>
-<li><b>Demo:</b> runs entirely on the iPhone with data built into the app.</li>
+<li><b>Demo:</b> the demo can show the developer's own Starlink dish live. To do that, the app reads a small public feed from the Sky Dome relay (a Cloudflare Worker): the dish's area rounded to about 10 km, whether it is online, its signal, and which satellite it is using, plus the public satellite orbits. The app sends nothing about you to the relay; like any website, Cloudflare sees the request and your IP address (<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>). If the feed is unavailable, the demo runs entirely on the iPhone with made-up data built into the app.</li>
 </ul>
 
 <h2>The server on your Mac</h2>

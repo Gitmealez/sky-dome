@@ -482,6 +482,10 @@ function onFrame(f) {
   const off = f.t - Date.now() / 1000;
   S.clockOffset = S.clockOffset == null || Math.abs(off - S.clockOffset) > 2 ? off : S.clockOffset + (off - S.clockOffset) * 0.1;
   S.frame = f; S.dishError = null;
+  if (window.__skyLive && !S.liveToldAt) {        // say once what's real in the live demo
+    S.liveToldAt = Date.now();
+    setTimeout(() => toast("<b>Live:</b> this is the developer's real Starlink dish (its area rounded to about 10 km) and the satellite it's on right now. Trees &amp; roof, Tonight and the dish's day are samples.", 12000), 2500);
+  }
   // the dish moved to a new satellite (compare with the last one it had: it often passes through "no lock" between)
   if (f.lock) { if (S.lastLock != null && f.lock.norad_id !== S.lastLock && !S.preview) haptic("switch"); S.lastLock = f.lock.norad_id; }
   S.ticks.push([f.t, f.dish.signal_quality, f.beam?.az ?? null, f.beam?.el ?? null,
@@ -746,6 +750,7 @@ function updateHud(f) {
 function story(nowMs) {
   const f = S.frame, age = (nowMs - S.lastMsg) / 1000, t = nowServer();
   if (!S.connected) return ["Offline", "crimson", "Can't reach your dome", "Reconnecting by itself…"];
+  if (S.dishError && window.__skyLive) return ["Live demo", "crimson", "The developer's dish is offline", "Its live feed comes back on its own. Leave the demo to pair your own dish."];
   if (S.dishError) return ["Dish", "crimson", "The dish isn't answering", "The server is up, but the dish didn't reply. Check its power and the Ethernet cable."];
   if (!f || age > 5) return ["Waiting", "amber", "Waiting for the dish…", f ? `No update for ${age.toFixed(0)} s.` : "Getting the first reading."];
   if (!S.live) return ["Replay", "amber", `${fmtAgo(Math.max(0, t - S.playhead))} ago`,
@@ -776,7 +781,7 @@ function updateStory(nowMs) {
   setHTML("story-sub", sub);
   const dot = $("link-dot"), age = (nowMs - S.lastMsg) / 1000;
   const [dc, lt] = !S.connected ? ["down", "offline"] : S.dishError ? ["down", "dish not answering"]
-    : age > 5 ? ["stale", `waiting ${age.toFixed(0)} s`] : ["live", S.live ? (window.__skyDemo ? "demo" : "live") : "replay"];
+    : age > 5 ? ["stale", `waiting ${age.toFixed(0)} s`] : ["live", S.live ? (window.__skyLive ? "live" : window.__skyDemo ? "demo" : "live") : "replay"];
   if (dot.className !== `dot ${dc}`) dot.className = `dot ${dc}`;
   set("link-text", lt, "dim");
 }

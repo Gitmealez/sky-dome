@@ -14,7 +14,7 @@ struct PanelView: View {
             List {
                 if store.showsDemo {
                     Section {
-                        Text("You're looking at the demo: a made-up backyard and dish at a park in Atlanta, with the real Starlink satellites moving overhead.")
+                        Text("You're looking at the demo. When the developer's Starlink dish is online, it shows that dish live (its area rounded to about 10 km); otherwise a made-up backyard and dish at a park in Atlanta. The satellites overhead are real either way.")
                         Button("Leave the demo") { store.leaveDemo(); dismiss() }
                     } header: {
                         Text("Demo")
@@ -175,7 +175,7 @@ struct PairingIntroView: View {
                 Label("Try the demo", systemImage: "sparkles").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent).tint(.cyan).foregroundStyle(.black).controlSize(.large)
-            Text("No dish here? The demo shows a made-up backyard and dish with the real satellites overhead.")
+            Text("No dish here? The demo shows the developer's dish live, or a made-up one, with the real satellites overhead.")
                 .font(.footnote).foregroundStyle(.secondary)
             Button("Enter server and key manually") { showManual = true }
                 .font(.footnote).tint(.cyan)
