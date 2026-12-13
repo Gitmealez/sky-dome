@@ -1,0 +1,240 @@
+// Demo mode: the whole page runs without a server or dish. The iPhone app's "Try the demo" (the
+// skydome-demo: scheme) and ?demo=1 turn it on. Everything comes from demo/data.json (tools/make_demo.py):
+// a public park, a made-up backyard and dish, and the public Starlink orbits, moved live here. Nothing in
+// it is the real dish's data or location. It must load before app.js (index.html lists it first).
+const ON = location.protocol === "skydome-demo:" || new URLSearchParams(location.search).has("demo");
+
+if (ON) {
+  window.__skyDemo = true;
+  document.documentElement.classList.add("demo");
+  const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+  const realFetch = window.fetch.bind(window);
+  let data, E, obs, enuM, geo, env, observed, frames = 0, eventsTotal = 0;
+  const trail = new Map();           // map cell -> { t, snr } written by the beam
+  const handoffs = [], fades = [];
+  const localLog = [];
+  let slot = null, lockIdx = null, lockStart = 0, lockErr = 0, runner = 0, prev = null, satsCache = null, satsT = 0;
+  const uptime0 = 3 * 86400 + 7 * 3600 + 1234;
+  const t0 = Date.now() / 1000;
+
+  // ---------------------------------------------------------------- geometry
+  const gmst = (t) => {                       // same formula as sgp4's gstime (IAU-82)
+    const tut1 = (t / 86400 + 2440587.5 - 2451545.0) / 36525.0;
+    let g = -6.2e-6 * tut1 ** 3 + 0.093104 * tut1 ** 2 + (876600.0 * 3600 + 8640184.812866) * tut1 + 67310.54841;
+    g = ((g * D2R) / 240.0) % (2 * Math.PI);
+    return g < 0 ? g + 2 * Math.PI : g;
+  };
+  function observer(lat, lon, altKm) {
+    const a = 6378.137, e2 = 0.00669438, p = lat * D2R, l = lon * D2R;
+    const n = a / Math.sqrt(1 - e2 * Math.sin(p) ** 2);
+    const o = [(n + altKm) * Math.cos(p) * Math.cos(l), (n + altKm) * Math.cos(p) * Math.sin(l), (n * (1 - e2) + altKm) * Math.sin(p)];
+    const m = [[-Math.sin(l), Math.cos(l), 0],
+      [-Math.sin(p) * Math.cos(l), -Math.sin(p) * Math.sin(l), Math.cos(p)],
+      [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)]];
+    return [o, m];
+  }
+  const enuOf = (az, el) => [Math.cos(el * D2R) * Math.sin(az * D2R), Math.cos(el * D2R) * Math.cos(az * D2R), Math.sin(el * D2R)];
+  // The made-up backyard (same shape as tools/make_demo.py's horizon()).
+  function horizon(az) {
+    az = ((az % 360) + 360) % 360;
+    const bump = (c, w, h) => { const d = Math.abs(((az - c + 540) % 360) - 180); return h * Math.max(0, Math.cos(Math.min(d / w, 1) * Math.PI / 2)) ** 1.5; };
+    const roof = ((az - 62 + 360) % 360) < 60 ? 23 : 0;
+    return Math.max(12, bump(318, 34, 38), bump(212, 22, 21), bump(160, 10, 17), roof)
+      + 1.6 * Math.sin(az * D2R * 7) + 1.1 * Math.sin(az * D2R * 13 + 1.0);
+  }
+  function cellFor(az, el) {                  // zenith-centred polar grid (tools/make_demo.py grid())
+    const n = data.grid.n, half = (n - 1) / 2, rho = (90 - el) / data.grid.max_theta;
+    if (rho > 1) return null;
+    const c = Math.round(half + rho * Math.sin(az * D2R) * half), r = Math.round(half - rho * Math.cos(az * D2R) * half);
+    return r * n + c;
+  }
+  function cellAzEl(idx) {
+    const n = data.grid.n, half = (n - 1) / 2, r = Math.floor(idx / n), c = idx % n;
+    const x = (c - half) / half, y = (half - r) / half;
+    return [((Math.atan2(x, y) * R2D) + 360) % 360, 90 - Math.hypot(x, y) * data.grid.max_theta];
+  }
+
+  // Every satellite's position at time t (circular orbits from the public elements).
+  function positions(t) {
+    const dt = t - E.t0, g = gmst(t), cg = Math.cos(g), sg = Math.sin(g), n = E.ids.length;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const inc = E.inc[i] * D2R, om = (E.raan[i] + (E.odot[i] / 86400) * dt) * D2R, u = (E.u[i] + E.udot[i] * dt) * D2R, r = E.r[i];
+      const cu = Math.cos(u), su = Math.sin(u), co = Math.cos(om), so = Math.sin(om), ci = Math.cos(inc), si = Math.sin(inc);
+      const xi = r * (co * cu - so * su * ci), yi = r * (so * cu + co * su * ci), z = r * su * si;
+      const x = cg * xi + sg * yi, y = -sg * xi + cg * yi;
+      const dx = x - obs[0], dy = y - obs[1], dz = z - obs[2];
+      const ee = enuM[0][0] * dx + enuM[0][1] * dy + enuM[0][2] * dz;
+      const nn = enuM[1][0] * dx + enuM[1][1] * dy + enuM[1][2] * dz;
+      const uu = enuM[2][0] * dx + enuM[2][1] * dy + enuM[2][2] * dz;
+      const rng = Math.hypot(ee, nn, uu);
+      out[i] = { i, x, y, z, rng, az: ((Math.atan2(ee, nn) * R2D) + 360) % 360, el: Math.asin(uu / rng) * R2D };
+    }
+    return out;
+  }
+  const satRow = (p) => ({
+    norad_id: E.ids[p.i], name: E.names[p.i], az: +p.az.toFixed(3), el: +p.el.toFixed(3),
+    range_km: +p.rng.toFixed(1), alt_km: +(Math.hypot(p.x, p.y, p.z) - 6378.137).toFixed(1),
+    sub_lat: +(Math.atan2(p.z, Math.hypot(p.x, p.y) * (1 - 0.00669438)) * R2D).toFixed(2),
+    sub_lon: +(Math.atan2(p.y, p.x) * R2D).toFixed(2),
+  });
+  const geoFar = (az, el) => { const v = enuOf(az, el); let best = -1; for (const g of geo) best = Math.max(best, v[0] * g[0] + v[1] * g[1] + v[2] * g[2]); return Math.acos(Math.min(1, best)) * R2D > 15; };
+
+  // ---------------------------------------------------------------- the made-up dish
+  function pickSatellite(pos) {
+    if (Math.random() < 0.08) return null;              // sometimes no satellite clearly matches
+    let best = null, score = -1e9;
+    for (const p of pos) {
+      if (p.el < 30 || p.el <= horizon(p.az) + 4 || !geoFar(p.az, p.el)) continue;
+      const s = p.el + 12 * Math.cos(p.az * D2R) + Math.random() * 14;
+      if (s > score) { score = s; best = p.i; }
+    }
+    return best;
+  }
+  function frame() {
+    const t = Date.now() / 1000;
+    const pos = positions(t);
+    const s = Math.floor((t - 12) / 15), slotStart = 12 + s * 15;
+    if (s !== slot) {
+      const next = pickSatellite(pos);
+      if (next != null && lockIdx != null && prev === slot && next !== lockIdx) {
+        handoffs.push({ t: +(slotStart + 1).toFixed(2), from_id: E.ids[lockIdx], from_name: E.names[lockIdx], to_id: E.ids[next], to_name: E.names[next],
+          duration_s: +(14 - Math.random()).toFixed(1), err_deg: +(0.4 + Math.random() * 0.9).toFixed(2) });
+        while (handoffs.length > 8) handoffs.shift();
+      }
+      prev = next != null ? s : null;
+      slot = s; lockIdx = next; lockStart = slotStart + 1;
+      lockErr = 0.35 + Math.random(); runner = lockErr + 2.5 + Math.random() * 3;
+    }
+    const p = lockIdx != null ? pos[lockIdx] : null;
+    const locked = p && t - slotStart >= 3 && p.el > 10;
+    const sq = Math.random() > 0.12 ? 1 : +(0.86 + Math.random() * 0.12).toFixed(2);
+    const newEvents = [];
+    let cell = null;
+    if (p && t - slotStart >= 1) {
+      cell = cellFor(p.az, p.el);
+      if (cell != null) {
+        const was = trail.get(cell);
+        const snr = Math.max(env.get(cell) ?? 1, 0.9);
+        if (!was || t - was.t > 30) { const [a, e] = cellAzEl(cell); newEvents.push([+t.toFixed(2), cell, snr, +a.toFixed(2), +e.toFixed(2)]); eventsTotal++; if (!env.has(cell)) { env.set(cell, snr); observed++; } }
+        trail.set(cell, { t, snr });
+      }
+    }
+    const cells = [];
+    for (const [idx, w] of trail) {
+      const tr = Math.exp(-(t - w.t) / 6);
+      if (tr < 0.03) { trail.delete(idx); continue; }
+      const [a, e] = cellAzEl(idx);
+      cells.push([idx, w.snr, 0, +tr.toFixed(3), +a.toFixed(2), +e.toFixed(2)]);
+    }
+    // clear weather in the demo: signal dips stay far below the rain thresholds
+    const fade = +(Math.max(0, 1 - sq) * 0.08).toFixed(3), nf = p ? +(fade * Math.sin(Math.max(p.el, 1) * D2R)).toFixed(3) : 0;
+    fades.push([t, nf]); while (fades.length && fades[0][0] < t - 600) fades.shift();
+    const f = {
+      type: "frame", t: +t.toFixed(2),
+      dish: { az: 4.6, el: 76.8, tilt: 13.2, attitude_unc: 0.61, attitude_state: "FILTER_CONVERGED", desired_az: 4.4, desired_el: 76.5,
+        gps_sats: 13, gps_valid: true, signal_quality: sq, snr_above_floor: true, obstructed_frac: 0.041, disablement: "OKAY",
+        quaternion: { qScalar: 0.6181, qX: -0.0742, qY: 0.0951, qZ: 0.7768 }, uptime_s: String(Math.round(uptime0 + t - t0)),
+        software: "demo", q_bore_az: 4.6, q_bore_el: 76.8 },
+      lock: locked ? { norad_id: E.ids[p.i], name: E.names[p.i], az: +p.az.toFixed(2), el: +p.el.toFixed(2), range_km: +p.rng.toFixed(1),
+        alt_km: +(Math.hypot(p.x, p.y, p.z) - 6378.137).toFixed(1), err_deg: +lockErr.toFixed(2), runner_up_deg: +runner.toFixed(2),
+        cells: Math.round(t - lockStart), since: +lockStart.toFixed(2), last_cell_age_s: +(Math.random() * 0.9).toFixed(1) } : null,
+      beam: p && t - slotStart >= 1 ? { az: +p.az.toFixed(2), el: +p.el.toFixed(2) } : null,
+      cells, new_events: newEvents,
+      storm: { sample: locked ? { t: +t.toFixed(2), az: +p.az.toFixed(2), el: +p.el.toFixed(2), sq, cell, fade, norm_fade_raw: nf, norm_fade: 0, baseline: 0.998, src: "clear" } : null,
+        max_fade: +Math.max(0, ...fades.map((x) => x[1])).toFixed(3),
+        baseline: { mode: "learned", created_at: null, global: 0.998, clear_samples: 1500 + frames, obstructed_skips: 84, samples: 1800 } },
+      handoffs: handoffs.slice(), sats_t: satsT, frame_tf: "demo",
+      map: { frame: "FRAME_UT", observed, events_total: 48210 + eventsTotal },
+    };
+    if (frames++ % 2 === 0 || !satsCache) {
+      satsCache = pos.filter((q) => q.el >= 10).map(satRow);
+      satsT = f.t; f.sats_t = satsT; f.sats = satsCache;
+    }
+    return f;
+  }
+
+  // ---------------------------------------------------------------- server answers
+  const now = () => Date.now() / 1000;
+  const shift = () => now() - data.made_at;                       // exact: history, the dish's day, alerts
+  const dayShift = () => Math.round(shift() / 86400) * 86400;      // whole days: anything tied to the Sun
+  const day = (s, k) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + k); return d.toISOString().slice(0, 10); };
+  function answer(url, opt) {
+    const p = url.pathname, method = (opt?.method || "GET").toUpperCase(), x = shift(), dx = dayShift(), dk = Math.round(dx / 86400);
+    switch (p) {
+      case "/api/meta": return data.meta;
+      case "/api/skymap": return { t: now(), cells: [...env].map(([i, v]) => { const [a, e] = cellAzEl(i); return [i, base.get(i) ?? v, v, +a.toFixed(2), +e.toFixed(2)]; }) };
+      case "/api/history": {
+        const h = data.history, cut = now() - Math.min(360, +(url.searchParams.get("minutes") || 120)) * 60;
+        const mv = (rows) => rows.map((r) => [r[0] + x, ...r.slice(1)]).filter((r) => r[0] >= cut);
+        return { ...h, from: cut, to: now(), ticks: mv(h.ticks), events: mv(h.events), handoffs: mv(h.handoffs) };
+      }
+      case "/api/fingerprint": {
+        const f = data.fingerprint;
+        return { ...f, from: f.from + x, to: f.to + x, first_tick: f.first_tick && f.first_tick + x, beams: f.beams.map((b) => [b[0] + x, b[1], b[2], b[3]]) };
+      }
+      case "/api/skyline": {
+        const s = data.skyline;
+        return { ...s, summary: { ...s.summary, t: s.summary.t + x, date: day(s.summary.date, dk) },
+          history: s.history.map((r) => ({ ...r, date: day(r.date, dk) })), week: s.week && { ...s.week, since: day(s.week.since, dk) } };
+      }
+      case "/api/tonight": {
+        const t = data.tonight, n = now(), mv = (e) => ({ ...e, start: e.start + dx, end: e.end + dx, max_t: e.max_t + dx });
+        const tw = Object.fromEntries(Object.entries(t.twilight).map(([k, v]) => [k, v.map((s) => s + dx)]));
+        return { ...t, computed_at: t.computed_at + dx, from: t.from + dx, twilight: tw, now: n,
+          events: t.events.map(mv).filter((e) => e.end >= n), faint: t.faint.map(mv).filter((e) => e.end >= n) };
+      }
+      case "/api/alerts": return { ...data.alerts, log: data.alerts.log.map((r) => ({ ...r, t: r.t + x })).concat(localLog).sort((a, b) => b.t - a.t).slice(0, 30) };   // newest first, like the server
+      case "/api/alerts/prefs":
+        if (method === "POST") Object.assign(data.alerts.prefs, JSON.parse(opt.body || "{}"));
+        return { prefs: data.alerts.prefs };
+      case "/api/alerts/test": {
+        const row = { t: Math.round(now()), kind: "test", title: "Sky Dome test", pushed: true,
+          body: "This is the demo. With your own dish server, this arrives on your iPhone as a notification." };
+        localLog.push(row);
+        return { row };
+      }
+      case "/api/health": return { dish_reachable: true, last_frame_age_s: 0.4, frames, last_error: null, satellites_overhead: satsCache?.length || 0,
+        tle_age_h: 2.0, frame_calibration: { loaded: true, transform: "demo", median_err_deg: 0.9, passed: true }, demo: true };
+      case "/api/calibrate": return { ok: true, baseline: { mode: "manual", global: 0.998 } };
+      case "/api/frame": return { ok: true, transform: "demo", saved: false };
+      case "/api/map/reset": return { ok: true, snapshot: null, observed_before: observed };
+      default: return null;
+    }
+  }
+  let base = new Map();
+  const ready = realFetch(new URL("demo/data.json", location.href)).then((r) => r.json()).then((d) => {
+    data = d; E = d.elements;
+    [obs, enuM] = observer(d.meta.lat, d.meta.lon, 0.3);
+    geo = d.meta.geo_arc.map(([a, e]) => enuOf(a, e));
+    env = new Map(d.skymap.cells.map((c) => [c[0], c[2]]));
+    base = new Map(d.skymap.cells.map((c) => [c[0], c[1]]));
+    observed = env.size;
+  });
+  window.fetch = async (input, opt) => {
+    const url = new URL(typeof input === "string" ? input : input.url, location.href);
+    if (!url.pathname.startsWith("/api/") || url.pathname.startsWith("/api/radar/")) return realFetch(input, opt);
+    await ready;
+    const body = answer(url, opt);
+    return new Response(JSON.stringify(body ?? { detail: "Not Found" }), { status: body ? 200 : 404, headers: { "content-type": "application/json" } });
+  };
+
+  // The live stream: one frame a second, like the server's.
+  class DemoSocket {
+    constructor() {
+      this.readyState = 0;
+      ready.then(() => {
+        this.readyState = 1;
+        this.onopen?.({});
+        const tick = () => this.readyState === 1 && this.onmessage?.({ data: JSON.stringify(frame()) });
+        tick();
+        this.timer = setInterval(tick, 1000);
+      });
+    }
+    send() {}
+    close() { clearInterval(this.timer); this.readyState = 3; this.onclose?.({}); }
+    addEventListener(type, fn) { this[`on${type}`] = fn; }
+  }
+  DemoSocket.OPEN = 1;
+  window.WebSocket = DemoSocket;
+}

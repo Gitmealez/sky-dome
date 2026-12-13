@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky Dome: privacy policy</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><b>Sky Dome</b><a href="./">Support</a><a href="privacy.html">Privacy</a><a href="https://github.com/Gitmealez/sky-dome">Code</a></nav>
+<h1>Privacy policy</h1>
+<p class="dim">Effective December 13, 2026. Applies to the Sky Dome iPhone app and the Sky Dome server.</p>
+
+<div class="card"><b>In short:</b> Sky Dome collects no personal data. There are no accounts, ads, analytics or
+tracking, and nothing is sent to the developer. Your dish data stays on your own Mac; the iPhone app talks to
+that Mac.</div>
+
+<h2>The iPhone app</h2>
+<ul>
+<li><b>Your server:</b> the app connects only to the Sky Dome server you run on your own Mac, at the address
+and with the key you pair it with. The key is kept in the iPhone's Keychain.</li>
+<li><b>Location:</b> Sky Finder uses your location while the app is open, to find true north and to tell you when
+you're away from your dish. It stays on the iPhone and is never sent anywhere, including your server.</li>
+<li><b>Camera and motion:</b> Sky Finder draws the satellites over the live camera view. Nothing is recorded,
+saved or sent.</li>
+<li><b>Photos:</b> only when you tap <i>Save poster</i>, the app adds that image to your photo library. It cannot
+read your photos.</li>
+<li><b>Notifications:</b> if you turn on alerts, the app gives its push address to your own server, which sends
+the alerts through Apple's push service.</li>
+<li><b>3D graphics:</b> the app loads the open-source three.js library from the jsDelivr CDN. Like any website,
+jsDelivr sees the request and your IP address (<a href="https://www.jsdelivr.com/terms/privacy-policy-jsdelivr-net">jsDelivr's privacy policy</a>).</li>
+<li><b>Demo:</b> runs entirely on the iPhone with data built into the app.</li>
+</ul>
+
+<h2>The server on your Mac</h2>
+<ul>
+<li>Stores your dish's status, your dish's coordinates and its history on your Mac only.</li>
+<li>Downloads public satellite orbits from CelesTrak and weather radar map tiles from the Iowa Environmental
+Mesonet (RainViewer as a fallback). Like any map, the tiles it asks for show the general area around you; no
+coordinates or personal information are sent.</li>
+<li>Answers only on your Mac and, if you set it up, on your private Tailscale network, protected by your key.</li>
+</ul>
+
+<h2>Children</h2>
+<p>Sky Dome collects no data from anyone, including children.</p>
+
+<h2>Changes and contact</h2>
+<p>Any change to this policy will be posted on this page with a new date. Questions:
+<a href="https://github.com/Gitmealez/sky-dome/issues">open an issue on GitHub</a>.</p>
+
+<footer>Sky Dome is an independent project, not affiliated with or endorsed by SpaceX or Starlink.</footer>
+</main>
+</body>
+</html>

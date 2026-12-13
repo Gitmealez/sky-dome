@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#04070d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sky Dome">
+<title>Sky Dome</title>
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<header id="hud-left" class="panel">
+  <div class="brand">
+    <span class="dot" id="link-dot"></span><span class="brand-name">Sky Dome</span>
+    <span class="dim" id="link-text">connecting</span>
+    <button id="explore-btn" class="explore-btn" title="Explore (E)" aria-label="Explore: tonight, trees and roof, the dish's day, alerts">✦ Explore</button>
+    <button id="help" class="round" title="What am I looking at?" aria-label="What am I looking at?">?</button>
+  </div>
+  <nav class="pills" id="views">
+    <button data-view="sky" class="on"><kbd>1</kbd>Satellites</button>
+    <button data-view="storm"><kbd>2</kbd>Weather</button>
+    <button data-view="fusion"><kbd>3</kbd>Both</button>
+  </nav>
+  <nav class="pills small" id="cams">
+    <button data-cam="orbit" class="on">3D</button>
+    <button data-cam="zenith">Overhead</button>
+    <button data-cam="horizon">Horizon</button>
+    <button id="gear" title="Settings" aria-label="Settings">⚙</button>
+  </nav>
+</header>
+
+<section id="story" class="panel">
+  <div id="story-kicker" class="kicker">YOUR DISH</div>
+  <div id="story-title">Connecting…</div>
+  <div id="story-sub" class="sub"></div>
+  <div class="chips">
+    <div class="chip">
+      <span class="chip-label">Signal</span>
+      <div class="meter"><i id="sig-bar"></i></div>
+      <span id="sig-word" class="chip-word">—</span>
+    </div>
+    <div class="chip">
+      <span class="chip-label">Above you</span>
+      <b id="sats-count" class="chip-big">—</b>
+      <span class="chip-word">satellites</span>
+    </div>
+    <div class="chip">
+      <span class="chip-label">Rain fade <em>beta</em></span>
+      <b id="rain-word" class="chip-big">—</b>
+      <span id="rain-sub" class="chip-word"></span>
+    </div>
+  </div>
+  <button id="details-toggle" class="link" aria-expanded="false">Details</button>
+  <div id="details" class="hidden">
+    <dl id="telemetry">
+      <dt>LOCK</dt><dd id="t-lock">—</dd>
+      <dt>MATCH</dt><dd id="t-err">—</dd>
+      <dt>SIGNAL</dt><dd id="t-sq">—</dd>
+      <dt>GPS</dt><dd id="t-gps">—</dd>
+      <dt>DISH</dt><dd id="t-dish">—</dd>
+      <dt>SLOT</dt><dd id="t-hand">—</dd>
+      <dt>MAX FADE</dt><dd id="t-fade">—</dd>
+      <dt>BASELINE</dt><dd id="t-base">—</dd>
+      <dt>MAP</dt><dd id="t-sats">—</dd>
+      <dt>DISPLAY</dt><dd id="t-perf">—</dd>
+    </dl>
+    <ol id="handoffs"></ol>
+  </div>
+</section>
+
+<div id="intro" class="panel hidden" role="dialog" aria-label="What you're looking at">
+  <h2>What you're looking at</h2>
+  <ul class="key">
+    <li><span class="sw sw-you"></span><span><b>You're in the middle.</b> The dome is your sky: the rim is the horizon, the top is straight overhead.</span></li>
+    <li><span class="sw sw-sat"></span><span><b>White dots are Starlink satellites</b> passing over you right now. The faint tail shows which way each one is moving.</span></li>
+    <li><span class="sw sw-beam"></span><span><b>The cyan beam</b> reaches the satellite your dish is tracking. It switches to a new one every 15 seconds. The dish only reveals its beam when it sweeps sky it hasn't mapped yet, so sometimes it's hidden.</span></li>
+    <li><span class="sw sw-trail"></span><span><b>Cyan sparkles</b> are where the beam just swept.</span></li>
+    <li><span class="sw sw-block"></span><span><b>Red patches</b> are sky blocked by trees or the roof.</span></li>
+    <li><span class="sw sw-geo"></span><span><b>The orange dashed arc</b> is where TV satellites sit. Your dish never points there.</span></li>
+    <li><span class="sw sw-dish"></span><span><b>The dish</b> in the middle faces the way your real dish faces.</span></li>
+  </ul>
+  <p class="dim">Drag to look around, pinch to zoom, tap a satellite for its name. <b>Weather</b> shows rain crossing the beam over the radar map.</p>
+  <button id="intro-ok" class="primary">Got it</button>
+</div>
+
+<section id="explore" class="panel hidden" role="dialog" aria-label="Explore">
+  <div class="ex-head"><b>Explore</b><button id="ex-close" class="round" aria-label="Close">✕</button></div>
+  <button id="ex-finder" class="finder hidden"><span class="finder-icon">◎</span><span><b>Sky Finder</b><span>Hold your iPhone up: satellites, the beam and your treeline over the camera</span></span></button>
+  <nav class="pills small ex-tabs" id="ex-tabs">
+    <button data-tab="tonight" class="on">Tonight</button>
+    <button data-tab="skyline">Trees &amp; roof</button>
+    <button data-tab="day">Dish's day</button>
+    <button data-tab="alerts">Alerts</button>
+  </nav>
+  <div id="ex-body"></div>
+</section>
+
+<div id="ar-hud" class="hidden">
+  <div class="ar-top"><span class="ar-title">Sky Finder</span><button id="ar-done" class="primary">Done</button></div>
+  <div id="ar-hint" class="ar-hint"></div>
+</div>
+
+<div id="storm-empty" class="panel hidden">
+  <b>No rain fade right now</b>
+  <span>When rain crosses your dish's beam, it shows up here as glowing streaks over the live radar map. Rain detection is still experimental.</span>
+</div>
+
+<div id="settings" class="panel hidden">
+  <div class="owner-only">   <!-- hidden in the demo: these act on a real dish -->
+  <h3>TOOLS</h3>
+  <button id="btn-calibrate" class="wide">CALIBRATE CLEAR SKY</button>
+  <p class="dim tiny" id="calib-note">Press during clear weather to lock the rain-fade baseline.</p>
+  <h3>SKY MAP ORIENTATION</h3>
+  <div class="row">
+    <label>ROT <select id="sel-rot"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
+    <label><input type="checkbox" id="chk-flip"> FLIP</label>
+  </div>
+  <div class="row">
+    <button id="btn-frame-apply">APPLY</button><button id="btn-frame-save">SAVE</button>
+  </div>
+  <p class="dim tiny" id="frame-note"></p>
+  </div>
+  <div id="pair-section" class="hidden">
+    <h3>IPHONE</h3>
+    <button id="btn-pair" class="wide">SHOW PAIRING CODE</button>
+    <div id="pair-box" class="hidden">
+      <div id="pair-qr"></div>
+      <p class="dim tiny">Scan with the iPhone Camera to open Sky Dome. This code is the key to your dome: don't share or screenshot it.</p>
+      <div class="row"><button id="btn-pair-copy">COPY LINK</button><button id="btn-pair-hide">HIDE</button></div>
+    </div>
+  </div>
+  <h3>LAYERS</h3>
+  <label class="row"><input type="checkbox" id="chk-geo" checked> TV satellite belt</label>
+  <label class="row"><input type="checkbox" id="chk-obs" checked> Blocked sky</label>
+  <label class="row"><input type="checkbox" id="chk-cov"> Sky the dish has mapped</label>
+  <label class="row"><input type="checkbox" id="chk-labels" checked> Satellite labels</label>
+  <label class="row"><input type="checkbox" id="chk-places" checked> Places on the ground</label>
+  <label class="row"><input type="checkbox" id="chk-spin" checked> Slowly turn when idle</label>
+</div>
+
+<div id="timeline" class="panel hidden">
+  <button id="tl-play" title="Play / pause (Space)">▶</button>
+  <div class="speeds" id="tl-speeds"><button data-s="1" class="on">1x</button><button data-s="5">5x</button><button data-s="20">20x</button></div>
+  <input type="range" id="tl-slider" min="0" max="1000" value="1000" aria-label="Time">
+  <span id="tl-time" class="mono"></span>
+  <button id="tl-live" class="live on">● LIVE</button>
+</div>
+
+<div id="tooltip" class="panel hidden"></div>
+<div id="legend" class="dim tiny"></div>
+
+<script type="module" src="/demo.js"></script>   <!-- demo mode only (App Store review, screenshots); must come first -->
+<script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky Dome: support</title>
+<meta name="description" content="Sky Dome: a live 3D sky map for your Starlink dish. Help, setup and contact.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><b>Sky Dome</b><a href="./">Support</a><a href="privacy.html">Privacy</a><a href="https://github.com/Gitmealez/sky-dome">Code</a></nav>
+<h1>A live sky map for your Starlink dish</h1>
+<p class="dim">See the satellite your dish is beaming to right now, every satellite overhead, the trees and roof in
+its way, and tonight's passes worth looking up for.</p>
+
+<div class="card">
+<b>Get help or report a bug:</b> <a href="https://github.com/Gitmealez/sky-dome/issues">open an issue on GitHub</a>.
+Replies usually come within a few days.
+</div>
+
+<h2>How it works</h2>
+<p>A small free server on your Mac reads your dish's local status (the same information the dish shares on your
+home network; no Starlink account or subscription needed) and public satellite orbit data. The Sky Dome iPhone app
+shows it, at home or away over your own private <a href="https://tailscale.com">Tailscale</a> network.</p>
+<p><a href="https://github.com/Gitmealez/sky-dome#quick-start">Set up the server on your Mac</a> (about 15 minutes).</p>
+
+<h2>Questions</h2>
+<p><b>Can I try it without a dish?</b> Yes. Open the app and tap <i>Try the demo</i>: a made-up backyard dish at a
+park in Atlanta, with real Starlink orbits moving overhead.</p>
+<p><b>Does the app work without the Mac server?</b> Only the demo and Sky Finder's camera view of it. Live data
+comes from the server on your own Mac.</p>
+<p><b>Why don't I get notifications?</b> Your server keeps the alert log (dish offline, launch train overhead,
+more sky blocked) and the app shows it under Explore &rarr; Alerts. Phone notifications need an Apple push key that
+matches the app, so for now they work only with an iPhone app you build yourself from the code.</p>
+<p><b>Sky Finder points the wrong way.</b> Wave the phone in a figure eight to recalibrate the compass, away from
+metal and magnets. The Sun and Moon are marked so you can check the fit.</p>
+<p><b>What does the app collect?</b> Nothing. See <a href="privacy.html">Privacy</a>.</p>
+
+<footer>Sky Dome is an independent project, not affiliated with or endorsed by SpaceX or Starlink. Starlink is a
+trademark of SpaceX.</footer>
+</main>
+</body>
+</html>

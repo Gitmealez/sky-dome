@@ -1,0 +1,63 @@
+# Sky Dome for iPhone: a native shell around the observatory page, reached over Tailscale.
+# The Xcode project is generated from this file (`sh ios/build.sh ...` runs xcodegen); it isn't committed.
+#
+# Signing: your paid Apple Developer team. Team ID and bundle ID prefix live in ios/local.env
+# (gitignored, see local.env.example) and are passed in at build time, never committed.
+# The server URL and token are never in the app bundle either: the phone gets them by pairing.
+
+name: SkyDome
+options:
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SKY_BUNDLE_PREFIX: com.example
+    PRODUCT_BUNDLE_IDENTIFIER: $(SKY_BUNDLE_PREFIX).skydome
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  SkyDome:
+    type: application
+    platform: iOS
+    sources:
+      - path: SkyDome
+      - path: ../web               # the page itself, for the built-in demo (DemoSchemeHandler)
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"   # iPhone only; XcodeGen's app-target default ("1,2") would override the project's
+    entitlements:
+      path: SkyDome/SkyDome.entitlements
+      properties:
+        aps-environment: development      # Xcode switches it to production when exporting for TestFlight
+    info:
+      path: SkyDome/Info.plist
+      properties:
+        CFBundleDisplayName: Sky Dome
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: pairing
+            CFBundleURLSchemes: [skydome]
+        UILaunchScreen:
+          UIColorName: Night
+        UIUserInterfaceStyle: Dark
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UISupportedInterfaceOrientations:
+          [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSCameraUsageDescription: Sky Finder shows satellites, your dish's beam and your treeline over the camera view. Nothing is recorded or sent.
+        NSMotionUsageDescription: Sky Finder uses the motion sensors to line the overlay up with where your iPhone is pointing.
+        NSLocationWhenInUseUsageDescription: Sky Finder uses your location only on this iPhone, to point at true north and to tell you when you're away from your dish. It is never sent anywhere.
+        NSPhotoLibraryAddUsageDescription: Lets you save the day poster to your photos.
+        # Only Apple's own HTTPS (URLSession, WebKit); no encryption of our own.
+        ITSAppUsesNonExemptEncryption: false

@@ -1,0 +1,20 @@
+.env
+.venv/
+data/
+__pycache__/
+*.pyc
+.DS_Store
+logs/
+
+# iPhone app (generated or local-only)
+ios/local.env
+ios/build/
+ios/SkyDome.xcodeproj/
+ios/SkyDome/Info.plist
+ios/SkyDome/SkyDome.entitlements
+
+# Apple push key (.p8): you place it here; never committed
+secrets/
+
+# App Store screenshots (big binaries; kept on this Mac)
+store/screenshots/

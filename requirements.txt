@@ -1,0 +1,7 @@
+numpy
+sgp4
+fastapi
+uvicorn[standard]
+httpx[http2]
+pyjwt[crypto]
+qrcode
