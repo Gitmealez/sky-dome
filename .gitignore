@@ -12,6 +12,8 @@ ios/build/
 ios/SkyDome.xcodeproj/
 ios/SkyDome/Info.plist
 ios/SkyDome/SkyDome.entitlements
+ios/SkyDomeWidgets/Info.plist
+ios/SkyDomeWidgets/SkyDomeWidgets.entitlements
 
 # Apple push key (.p8): you place it here; never committed
 secrets/

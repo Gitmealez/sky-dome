@@ -9,7 +9,7 @@ if (ON) {
   document.documentElement.classList.add("demo");
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
   const realFetch = window.fetch.bind(window);
-  let data, E, obs, enuM, geo, env, observed, frames = 0, eventsTotal = 0;
+  let data, E, E1, EO, obs, enuM, geo, env, observed, frames = 0, eventsTotal = 0;
   const trail = new Map();           // map cell -> { t, snr } written by the beam
   const handoffs = [], fades = [];
   const localLog = [];
@@ -56,9 +56,14 @@ if (ON) {
 
   // Every satellite's position at time t (circular orbits from the public elements).
   function positions(t) {
-    const dt = t - E.t0, g = gmst(t), cg = Math.cos(g), sg = Math.sin(g), n = E.ids.length;
+    const g = gmst(t), cg = Math.cos(g), sg = Math.sin(g), n = E.ids.length;
     const out = new Array(n);
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n; i++) out[i] = posOf(i, t, cg, sg);
+    return out;
+  }
+  function posOf(i, t, cg, sg, E = E1) {
+    const dt = t - E.t0;
+    {
       const inc = E.inc[i] * D2R, om = (E.raan[i] + (E.odot[i] / 86400) * dt) * D2R, u = (E.u[i] + E.udot[i] * dt) * D2R, r = E.r[i];
       const cu = Math.cos(u), su = Math.sin(u), co = Math.cos(om), so = Math.sin(om), ci = Math.cos(inc), si = Math.sin(inc);
       const xi = r * (co * cu - so * su * ci), yi = r * (so * cu + co * su * ci), z = r * su * si;
@@ -68,9 +73,8 @@ if (ON) {
       const nn = enuM[1][0] * dx + enuM[1][1] * dy + enuM[1][2] * dz;
       const uu = enuM[2][0] * dx + enuM[2][1] * dy + enuM[2][2] * dz;
       const rng = Math.hypot(ee, nn, uu);
-      out[i] = { i, x, y, z, rng, az: ((Math.atan2(ee, nn) * R2D) + 360) % 360, el: Math.asin(uu / rng) * R2D };
+      return { i, x, y, z, rng, az: ((Math.atan2(ee, nn) * R2D) + 360) % 360, el: Math.asin(uu / rng) * R2D };
     }
-    return out;
   }
   const satRow = (p) => ({
     norad_id: E.ids[p.i], name: E.names[p.i], az: +p.az.toFixed(3), el: +p.el.toFixed(3),
@@ -85,7 +89,7 @@ if (ON) {
     if (Math.random() < 0.08) return null;              // sometimes no satellite clearly matches
     let best = null, score = -1e9;
     for (const p of pos) {
-      if (p.el < 30 || p.el <= horizon(p.az) + 4 || !geoFar(p.az, p.el)) continue;
+      if (p.el < 30 || p.el <= horizon(p.az) + 4 || !geoFar(p.az, p.el) || E.dtc[p.i] || E.alt[p.i] < 300) continue;
       const s = p.el + 12 * Math.cos(p.az * D2R) + Math.random() * 14;
       if (s > score) { score = s; best = p.i; }
     }
@@ -150,6 +154,15 @@ if (ON) {
     if (frames++ % 2 === 0 || !satsCache) {
       satsCache = pos.filter((q) => q.el >= 10).map(satRow);
       satsT = f.t; f.sats_t = satsT; f.sats = satsCache;
+      if (EO) {                          // the stations, Hubble, Kuiper and OneWeb over the demo park
+        const g = gmst(t), cg = Math.cos(g), sg = Math.sin(g);
+        f.others = [];
+        for (let i = 0; i < EO.ids.length; i++) {
+          const q = posOf(i, t, cg, sg, EO);
+          if (q.el >= 10) f.others.push({ norad_id: EO.ids[i], name: EO.names[i], az: +q.az.toFixed(2), el: +q.el.toFixed(2), range_km: +q.rng.toFixed(1),
+            alt_km: +(Math.hypot(q.x, q.y, q.z) - 6378.137).toFixed(1), group: EO.group[i], label: EO.label[i] });
+        }
+      }
     }
     return f;
   }
@@ -194,17 +207,51 @@ if (ON) {
         localLog.push(row);
         return { row };
       }
+      case "/api/constellation": return data.constellation;
+      case "/api/others": {
+        const o = data.others || { passes: [] }, mv = (q) => ({ ...q, start: q.start + dx, end: q.end + dx, max_t: q.max_t + dx });
+        return { ...o, elements: undefined, passes: o.passes.map(mv).filter((q) => q.end >= now()) };
+      }
+      case "/api/others/elements": return data.others?.elements || null;
+      case "/api/fleet": {
+        const f = data.fleet, mvp = (np) => np && { ...np, start: np.start + x, end: np.end + x, max_t: np.max_t + x };
+        return { ...f, counts: { ...f.counts, computed_at: f.counts.computed_at + x },
+          watch: f.watch.map((w) => { const np = mvp(w.next_pass); return { ...w, next_pass: np && np.end > now() ? np : null }; }),
+          came_down: f.came_down.map((c) => ({ ...c, date: day(c.date, dk) })) };
+      }
       case "/api/health": return { dish_reachable: true, last_frame_age_s: 0.4, frames, last_error: null, satellites_overhead: satsCache?.length || 0,
         tle_age_h: 2.0, frame_calibration: { loaded: true, transform: "demo", median_err_deg: 0.9, passed: true }, demo: true };
       case "/api/calibrate": return { ok: true, baseline: { mode: "manual", global: 0.998 } };
       case "/api/frame": return { ok: true, transform: "demo", saved: false };
       case "/api/map/reset": return { ok: true, snapshot: null, observed_before: observed };
-      default: return null;
+      default: return p.startsWith("/api/sat/") ? story(+p.slice(9)) : null;
     }
   }
+  // A satellite's life story from the demo's copy of the constellation (the Mac works out more).
+  function story(id) {
+    const C = data.constellation, i = C.ids.indexOf(id);
+    if (i < 0) return null;
+    const L = C.launches[C.launch[i]] || [], a = C.alt[i] + 6378.137, per = 2 * Math.PI * Math.sqrt(a ** 3 / 398600.4418);
+    const age = L[1] ? Math.round((Date.now() - new Date(`${L[1]}T12:00:00`)) / 864e5) : null, revs = age ? Math.round(age * 86400 / per) : 0;
+    const w = data.fleet.watch.find((q) => q.norad_id === id);
+    const passes = [];                       // next time it's 10° up over the demo park
+    for (let t = now(), up = null; t < now() + 86400 && passes.length < 1; t += 30) {
+      const p = posOf(i, t, Math.cos(gmst(t)), Math.sin(gmst(t)));
+      if (p.el >= 10 && !up) up = { start: t, max_el: p.el, from: compassOf(p.az), max_az: p.az };
+      else if (p.el >= 10) { if (p.el > up.max_el) up.max_el = p.el; }
+      else if (up) { passes.push({ ...up, end: t, to: compassOf(p.az), eye: false }); up = null; }
+    }
+    return { norad_id: id, name: C.names[i], launched: L[1] || null, launch_estimated: !!L[2], age_days: age,
+      launch_in_orbit: C.launch.filter((q) => q === C.launch[i]).length, launch_total: null,
+      alt_km: C.alt[i], inc: C.inc[i], period_min: +(per / 60).toFixed(1), speed_kms: +Math.sqrt(398600.4418 / a).toFixed(2),
+      shell: C.shells.find((q) => q.id === C.shell[i]) || null, stage: C.stages[C.stage[i]], direct_to_cell: !!C.dtc[i],
+      rate_km_day: w ? w.rate_km_day : 0, rate_from: w ? w.rate_from : "drag", days_left: w ? w.days_left : null,
+      revs, distance_km: Math.round(revs * 2 * Math.PI * a), history: [], next_passes: passes };
+  }
+  const compassOf = (az) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((az % 360) + 360) % 360 / 45) % 8];
   let base = new Map();
   const ready = realFetch(new URL("demo/data.json", location.href)).then((r) => r.json()).then((d) => {
-    data = d; E = d.elements;
+    data = d; E = E1 = d.constellation; EO = d.others?.elements;
     [obs, enuM] = observer(d.meta.lat, d.meta.lon, 0.3);
     geo = d.meta.geo_arc.map(([a, e]) => enuOf(a, e));
     env = new Map(d.skymap.cells.map((c) => [c[0], c[2]]));

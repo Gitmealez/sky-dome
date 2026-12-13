@@ -1,3 +1,4 @@
+import ActivityKit
 import AVFoundation
 import CoreLocation
 import CoreMotion
@@ -10,6 +11,7 @@ import WebKit
 ///   share        hand the poster image to the share sheet (Save Image, AirDrop, Messages…)
 ///   ar-start     Sky Finder: camera behind a transparent page, phone attitude streamed into it
 ///   ar-stop
+///   activity-start  count a pass down on the Lock Screen (a Live Activity; 1.1 and later)
 /// Your location, used for true north and the "you're away from your dish" note, goes only into the
 /// page on this iPhone; the page never sends it anywhere.
 @MainActor @Observable
@@ -33,6 +35,10 @@ final class SkyNative: NSObject {
         super.init()
         location.delegate = self
         location.desiredAccuracy = kCLLocationAccuracyKilometer
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { SkyNative.endFinishedActivities() }
+        }
+        Self.endFinishedActivities()
     }
 
     // MARK: page -> app
@@ -47,6 +53,7 @@ final class SkyNative: NSObject {
         case "share": share(m)
         case "ar-start": startFinder()
         case "ar-stop": stopFinder(notifyPage: false)
+        case "activity-start": startActivity(m)
         default: break
         }
     }
@@ -54,6 +61,34 @@ final class SkyNative: NSObject {
     private func call(_ fn: String, _ obj: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: obj), let json = String(data: data, encoding: .utf8) else { return }
         web?.evaluateJavaScript("window.\(fn) && window.\(fn)(\(json))", completionHandler: nil)
+    }
+
+    // MARK: Live Activity
+    private func startActivity(_ m: [String: Any]) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { call("__skyNative", ["type": "activity", "state": "off"]); return }
+        func num(_ k: String) -> Double? { (m[k] as? NSNumber)?.doubleValue }
+        func str(_ k: String, _ max: Int) -> String { String(((m[k] as? String) ?? "").prefix(max)) }
+        guard let s = num("start"), let e = num("end"), e > Date().timeIntervalSince1970, e >= s,
+              s < Date().timeIntervalSince1970 + 12 * 3600 else {
+            call("__skyNative", ["type": "activity", "state": "error", "detail": "that pass is over or too far ahead"]); return
+        }
+        let attrs = PassAttributes(name: str("name", 40).isEmpty ? "Satellite pass" : str("name", 40), kind: str("kind", 12),
+                                   start: Date(timeIntervalSince1970: s), end: Date(timeIntervalSince1970: e),
+                                   maxEl: Int(num("max_el") ?? 0), from: str("from", 12), to: str("to", 12), created: Date())
+        for a in Activity<PassAttributes>.activities { Task { await a.end(nil, dismissalPolicy: .immediate) } }   // one at a time
+        do {
+            _ = try Activity.request(attributes: attrs, content: .init(state: .init(), staleDate: attrs.end), pushType: nil)
+            call("__skyNative", ["type": "activity", "state": "started"])
+        } catch {
+            call("__skyNative", ["type": "activity", "state": "error", "detail": error.localizedDescription])
+        }
+    }
+
+    /// Nothing can end a Live Activity in the background without push, so tidy up whenever the app opens.
+    static func endFinishedActivities() {
+        for a in Activity<PassAttributes>.activities where a.attributes.end < Date() {
+            Task { await a.end(nil, dismissalPolicy: .immediate) }
+        }
     }
 
     // MARK: push

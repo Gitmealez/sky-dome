@@ -7,10 +7,11 @@
 // Nothing here sends your location anywhere: the phone's position stays inside this page.
 
 import { PLACES, bearingKm, labelPriority } from "./places.js";
+import { learnHTML, LESSONS } from "./learn.js";
 
 export function initExplore(K) {
   const { THREE, S, G, scene, camera, controls, renderer, R, azel, fatLine, makeLabel, setLabel,
-    pointsLayer, wBegin, wPush, wEnd, $, esc, compass, FAT, LABELS, DISH_TOP, BEAM_FROM, setView, scaleLabel, declutter } = K;
+    pointsLayer, wBegin, wPush, wEnd, $, esc, compass, FAT, LABELS, DISH_TOP, BEAM_FROM, setView, scaleLabel, declutter, act } = K;
   const native = window.webkit?.messageHandlers?.skydome || null;
   const X = { open: false, tab: "tonight", data: {}, sel: null, replay: null, ar: null, wall: true, loadedAt: {} };
   const overlay = new THREE.Group(); scene.add(overlay);      // per-tab drawings on the dome
@@ -57,19 +58,29 @@ export function initExplore(K) {
     document.querySelectorAll("#ex-tabs [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
     drop(overlay); stopReplay(true);
     render();
-    const src = { tonight: "/api/tonight", skyline: "/api/skyline", day: "/api/fingerprint?hours=24", alerts: "/api/alerts" }[name];
+    const src = { tonight: "/api/tonight", learn: "/api/fleet", skyline: "/api/skyline", day: "/api/fingerprint?hours=24", alerts: "/api/alerts" }[name];
+    for (const [key, url] of { tonight: [["launches", "/api/launches"], ["others", "/api/others"]], learn: [["sw", "/api/spaceweather"]] }[name] || []) extra(name, key, url);
     if (Date.now() - (X.loadedAt[name] || 0) > 60000 || !X.data[name] || X.data[name].pending) {
       api(src).then((d) => { X.data[name] = d; X.loadedAt[name] = Date.now(); if (X.tab === name) { render(); draw(); } })
         .catch((e) => { if (X.tab === name) body.innerHTML = `<p class="dim">Couldn't load this (${esc(e.message)}).</p>`; });
     } else draw();
   }
+  // side data a tab shows (launches, station passes, space weather): fetched alongside, drawn when it lands
+  function extra(tabName, key, url) {
+    if (Date.now() - (X.loadedAt[key] || 0) < 120000 && X.data[key] && !X.data[key].pending) return;
+    fetch(url).then((r) => (r.ok || r.status === 202 ? r.json() : null)).then((d) => {
+      X.data[key] = d; X.loadedAt[key] = d && !d.pending ? Date.now() : 0;
+      if (X.tab === tabName && X.open) { const y = body.scrollTop; render(); body.scrollTop = y; if (tabName === "tonight") draw(); }
+    }).catch(() => {});
+  }
+  const H = { esc, when: (t) => when(t), num: (n) => Number(n || 0).toLocaleString() };
   function render() {
-    body.innerHTML = ({ tonight: tonightHTML, skyline: skylineHTML, day: dayHTML, alerts: alertsHTML })[X.tab]();
+    body.innerHTML = ({ tonight: tonightHTML, learn: () => learnHTML(X.data.learn, X.data.sw, H), skyline: skylineHTML, day: dayHTML, alerts: alertsHTML })[X.tab]();
     wire();
   }
   function draw() {
     drop(overlay);
-    ({ tonight: drawTonight, skyline: drawSkyline, day: drawDay, alerts: () => {} })[X.tab]();
+    ({ tonight: drawTonight, learn: () => {}, skyline: drawSkyline, day: drawDay, alerts: () => {} })[X.tab]();
     peek();
   }
   // On phones the sheet shrinks while something is drawn on the dome, so you can see it.
@@ -80,13 +91,14 @@ export function initExplore(K) {
     train: (e) => e.fresh ? ["Launch train", `${e.count} new satellites in a line`, "eye"] : ["Satellite string", `${e.count} flying close together`, "faint"],
     low: () => ["Low flyer", "lower than usual, a little brighter", "binoculars"],
     faint: () => ["Regular pass", "a normal Starlink", "binoculars"],
+    station: (e) => [e.name, e.name === "Hubble" ? "the space telescope, a steady star" : e.name === "ISS" ? "the space station, very bright" : "China's space station, bright", e.eye ? "eye" : "station"],
   };
   function evRow(e, i) {
     const [title, what, badge] = KIND[e.kind](e);
     return `<button class="ev ${X.sel === e.id ? "on" : ""}" data-ev="${esc(e.id)}">
       <span class="ev-time">${when(e.start)}</span>
       <span class="ev-main"><b>${title}</b><span>${what}: ${compass(e.start_az) === compass(e.end_az) ? `in the ${compass(e.start_az)}` : `from the ${compass(e.start_az)} to the ${compass(e.end_az)}`}, up to ${Math.round(e.max_el)}°, ${e.duration_min < 1 ? "under a minute" : `${Math.round(e.duration_min)} min`}</span></span>
-      <span class="badge b-${badge}">${badge === "eye" ? "eyes" : badge}</span></button>`;
+      <span class="badge b-${badge}">${badge === "eye" ? "eyes" : badge === "station" ? "daylight" : badge}</span></button>`;
   }
   function tonightHTML() {
     const d = X.data.tonight;
@@ -100,7 +112,10 @@ export function initExplore(K) {
     const trains = d.events.filter((e) => e.kind === "train" && e.fresh), strings = d.events.filter((e) => e.kind === "train" && !e.fresh);
     const low = d.events.filter((e) => e.kind === "low");
     const sec = (title, list, note) => list.length ? `<h4>${title}</h4>${note ? `<p class="dim tiny">${note}</p>` : ""}${list.slice(0, 8).map(evRow).join("")}` : "";
+    const st = stationEvents().filter((e) => e.eye);
     return `<p class="lead">${dark}</p>
+      ${launchHTML()}
+      ${st.length ? `<h4>Space stations &amp; Hubble</h4><p class="dim tiny">Brighter than any Starlink: a steady light gliding across the sky, no blinking. Next two days, when you could see them.</p>${st.slice(0, 6).map(evRow).join("")}` : ""}
       ${trains.length ? "" : `<p class="note">No fresh launch trains cross your dark sky in the next 24 hours. Those are the ones that look like a string of moving stars.</p>`}
       ${sec("Launch trains", trains, "Satellites from a launch in the last few weeks, still close together and low. Their orbits are the least certain: be out a few minutes early.")}
       ${sec("Low flyers", low)}
@@ -108,7 +123,26 @@ export function initExplore(K) {
       ${sec("Best regular passes", d.faint, "Working Starlinks are faint (about magnitude 5 to 7): binoculars, or a very dark sky away from city lights.")}
       <p class="dim tiny">Tap a pass to draw its path on the dome. Times are when it's sunlit and at least 10° up. Worked out on the Mac from public orbit data; your location never leaves it.</p>`;
   }
-  function allEvents() { const d = X.data.tonight; return d && !d.pending ? [...d.events, ...d.faint] : []; }
+  function allEvents() { const d = X.data.tonight; return d && !d.pending ? [...d.events, ...d.faint, ...stationEvents()] : stationEvents(); }
+  function stationEvents() {
+    return (X.data.others?.passes || []).map((p) => ({ ...p, id: `st-${p.norad_id}-${Math.round(p.start)}`, kind: "station",
+      duration_min: (p.end - p.start) / 60 }));
+  }
+  function launchHTML() {
+    const L = X.data.launches;
+    if (!L || L.pending) return "";
+    const n = L.upcoming.find((l) => l.net == null || l.net > Date.now() / 1000 - 1800), last = L.previous[0], out = [];
+    if (n) {
+      const exact = ["Minute", "Second", "Hour"].includes(n.precision);
+      const t = !n.net ? "date to be set" : exact ? `${when(n.net)} · <b data-count="${n.net}"></b>`
+        : n.precision === "Day" ? new Date(n.net * 1000).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })
+        : `sometime in ${new Date(n.net * 1000).toLocaleDateString([], { month: "long" })}`;
+      out.push(`<div class="launch"><span class="l-icon">🚀</span><div><b>Next launch: ${esc(n.name)}</b><span>${esc(n.rocket || "")}${n.site ? ` from ${esc(n.site.split(",")[0])}` : ""} · ${t}${n.satellites ? ` · ${n.satellites} satellites` : ""}${n.status && n.status !== "Go" ? ` · ${esc(n.status_text || n.status)}` : ""}</span></div></div>`);
+    }
+    if (last?.train_tonight) out.push(`<p class="note">The ${esc(last.name)} satellites (launched ${new Date(last.net * 1000).toLocaleDateString([], { month: "short", day: "numeric" })}) cross your dark sky as a train at <b>${when(last.train_tonight)}</b>: see Launch trains below.</p>`);
+    else if (last) out.push(`<p class="dim tiny">Last launch: ${esc(last.name)}, ${new Date(last.net * 1000).toLocaleDateString([], { month: "short", day: "numeric" })}${last.in_orbit ? `, ${last.in_orbit} satellites in orbit now` : ""}. A new launch shows up here as a train once its orbit is published, usually within a day.</p>`);
+    return out.join("");
+  }
   function drawTonight() {
     const list = allEvents();
     const sel = list.find((e) => e.id === X.sel);
@@ -118,7 +152,7 @@ export function initExplore(K) {
   function trackLine(e, strength) {
     const pts = (e.track && e.track.length > 1 ? e.track : [[e.start_az, 12], [e.max_az, e.max_el], [e.end_az, 12]]).map(([az, el]) => azel(az, el, R * 0.99));
     const curve = pts.length > 2 ? new THREE.CatmullRomCurve3(pts).getPoints(Math.max(16, pts.length * 4)) : pts;
-    const col = e.kind === "train" && e.fresh ? 0xffe27a : e.kind === "low" ? 0xffc06a : 0xd8e6ff;
+    const col = e.kind === "train" && e.fresh ? 0xffe27a : e.kind === "low" ? 0xffc06a : e.kind === "station" ? 0xffffff : 0xd8e6ff;
     const g = new THREE.Group();
     g.add(fatLine(curve, { color: col, width: 2.2 * strength + 0.6, opacity: 0.35 + 0.6 * strength, dashed: true, dash: 2.4, gap: 1.4 }));
     const head = makeLabel(`${clock(e.start)} ▸`, { color: "#1b1400", bg: `rgba(255,226,122,${0.5 + 0.45 * strength})`, px: 11, weight: 700, anchorY: -0.6 });
@@ -330,8 +364,28 @@ export function initExplore(K) {
       <h4>Recent</h4>
       ${d.log.length ? d.log.map((r) => `<div class="logrow"><span class="ev-time">${when(r.t)}</span><span><b>${esc(r.title)}</b><span class="dim tiny">${esc(r.body)}${r.pushed ? "" : " (not pushed: " + esc((r.result?.errors || []).join(", ") || "no phone") + ")"}</span></span></div>`).join("") : `<p class="dim tiny">Nothing yet.</p>`}`;
   }
+  // Sky Dome 1.1 and later: count a pass down on the Lock Screen (a Live Activity). The app says it can by
+  // setting window.__skyApp before the page loads; 1.0 can't, so it never sees the button.
+  function laButton(row) {
+    body.querySelector(".ev-la")?.remove();
+    const e = allEvents().find((x) => x.id === X.sel), now = Date.now() / 1000;
+    if (!e || !native || !window.__skyApp?.liveActivity || e.end < now || e.start > now + 12 * 3600) return;
+    const btn = document.createElement("button");
+    btn.className = "ex-cta ev-la";
+    btn.textContent = "⏱ Count down on my Lock Screen";
+    btn.addEventListener("click", () => {
+      const [title] = KIND[e.kind](e);
+      native.postMessage({ type: "activity-start", name: title.replace(/<[^>]+>/g, ""), kind: e.kind, start: e.start, end: e.end,
+        max_el: Math.round(e.max_el), from: compass(e.start_az), to: compass(e.end_az) });
+      btn.textContent = "Starting…"; btn.disabled = true;
+    });
+    row.after(btn);
+  }
   window.__skyNative = (m) => {        // replies from the iPhone app
-    if (m.type === "push-status") {
+    if (m.type === "activity") {
+      const b = body.querySelector(".ev-la");
+      if (b) b.textContent = { started: "On your Lock Screen ✓", off: "Live Activities are off: iPhone Settings → Sky Dome", error: `Couldn't start it: ${m.detail || "unknown error"}` }[m.state] || m.state;
+    } else if (m.type === "push-status") {
       X.pushHere = m;
       const n = $("ex-push-note"), b = $("ex-push");
       if (b && m.registered) { b.textContent = "Register this iPhone again"; b.className = ""; }
@@ -344,9 +398,13 @@ export function initExplore(K) {
 
   // ------------------------------------------------------------- wiring per render
   function wire() {
+    body.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => act(b.dataset.act, b.dataset.arg)));
+    body.querySelectorAll("[data-lesson]").forEach((b) => b.addEventListener("click", () => act(...LESSONS[+b.dataset.lesson].act)));
+    tick();
     body.querySelectorAll("[data-ev]").forEach((b) => b.addEventListener("click", () => {
       X.sel = X.sel === b.dataset.ev ? null : b.dataset.ev;
       body.querySelectorAll("[data-ev]").forEach((x) => x.classList.toggle("on", x.dataset.ev === X.sel));
+      laButton(b);
       draw();
     }));
     $("ex-wall")?.addEventListener("change", (e) => { X.wall = e.target.checked; draw(); });
@@ -476,12 +534,23 @@ export function initExplore(K) {
     }
   }
 
+  // launch countdowns
+  function tick() {
+    const now = Date.now() / 1000;
+    body.querySelectorAll("[data-count]").forEach((el) => {
+      const s = +el.dataset.count - now, d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60);
+      el.textContent = s < 0 ? "liftoff time" : d ? `in ${d} d ${h} h` : h ? `in ${h} h ${m} min` : `in ${m}:${String(sec).padStart(2, "0")}`;
+    });
+  }
+  setInterval(() => X.open && tick(), 1000);
+
   // ------------------------------------------------------------- per frame (called by app.js before render)
   function frame(dt, nowMs) {
     if (X.replay) stepReplay(nowMs);
     if (X.ar) arFrame(dt, nowMs);
   }
-  return { frame, get ar() { return !!X.ar; }, get exploring() { return X.open; }, close: () => toggle(false), toggle: () => toggle(!X.open) };
+  return { frame, get ar() { return !!X.ar; }, get exploring() { return X.open; }, close: () => toggle(false), toggle: () => toggle(!X.open),
+    open: (name) => { if (!X.open) { X.tab = name || X.tab; toggle(true); } else tab(name || X.tab); } };
 }
 
 // ------------------------------------------------------------- sky positions (low precision, ~0.5°)

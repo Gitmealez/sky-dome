@@ -22,7 +22,8 @@ struct DomeWebView: UIViewRepresentable {
         config.websiteDataStore = .default()
         // Lets the page leave the top-right corner free for the native status button.
         config.userContentController.addUserScript(WKUserScript(
-            source: "document.documentElement.classList.add('embedded');",
+            // __skyApp tells the page what this version of the app can do (1.0 set nothing, so the page hides these).
+            source: "document.documentElement.classList.add('embedded'); window.__skyApp = { version: '\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")', liveActivity: true };",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(BridgeProxy(), name: "skydome")
         config.setURLSchemeHandler(DemoSchemeHandler(), forURLScheme: DemoSchemeHandler.scheme)

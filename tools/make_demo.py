@@ -27,7 +27,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from backend import history as history_mod, insights, passes, radar  # noqa: E402
+from backend import fleet, history as history_mod, insights, others, passes, radar  # noqa: E402
 from backend.config import settings  # noqa: E402  (home coordinates: used only for the distance check)
 from backend.orbits import OrbitEngine, _ecef_to_enu_matrix, _observer_ecef, enu_to_azel, jd_parts  # noqa: E402
 
@@ -122,42 +122,6 @@ def fake_sky(env: np.ndarray, snr: np.ndarray):
 
 
 # ---- satellites -------------------------------------------------------------------------------
-def elements(orb: OrbitEngine, t0: float) -> dict:
-    """Circular-orbit elements at t0 with rates measured from SGP4 over 6 h (web/demo.js propagates them)."""
-    def state(t):
-        jd, fr = jd_parts(np.array([t]))
-        err, r, v = orb.sats.sgp4(jd, fr)
-        r, v, ok = r[:, 0], v[:, 0], err[:, 0] == 0
-        h = np.cross(r, v)
-        inc = np.arccos(np.clip(h[:, 2] / np.linalg.norm(h, axis=1), -1, 1))
-        raan = np.arctan2(h[:, 0], -h[:, 1])
-        node = np.stack([np.cos(raan), np.sin(raan), np.zeros_like(raan)], 1)
-        rn = np.linalg.norm(r, axis=1)
-        cu = np.sum(node * r, 1) / rn
-        su = r[:, 2] / (rn * np.sin(inc))
-        u = np.arctan2(su, cu)
-        return inc, raan, u, rn, ok
-    dt = 6 * 3600.0
-    i0, o0, u0, r0, ok0 = state(t0)
-    _, o1, u1, _, ok1 = state(t0 + dt)
-    n_guess = np.sqrt(398600.4418 / r0 ** 3)
-    du = (u1 - u0) % (2 * np.pi)
-    k = np.round((n_guess * dt - du) / (2 * np.pi))
-    udot = (du + 2 * np.pi * k) / dt
-    odot = (((o1 - o0) + np.pi) % (2 * np.pi) - np.pi) / dt
-    alt = r0 - 6378.137
-    keep = ok0 & ok1 & orb.dishable & (alt > 300) & (alt < 700) & np.isfinite(u0)
-    sel = np.flatnonzero(keep)
-    return {"t0": round(t0, 1), "sel": sel,
-            "ids": [int(orb.ids[i]) for i in sel], "names": [orb.names[i] for i in sel],
-            "inc": [round(float(np.degrees(i0[i])), 2) for i in sel],
-            "raan": [round(float(np.degrees(o0[i])), 2) for i in sel],
-            "u": [round(float(np.degrees(u0[i])), 2) for i in sel],
-            "udot": [round(float(np.degrees(udot[i])), 9) for i in sel],
-            "odot": [round(float(np.degrees(odot[i]) * 86400), 5) for i in sel],
-            "r": [round(float(r0[i]), 1) for i in sel]}
-
-
 def check_elements(orb: OrbitEngine, el: dict, dt: float) -> float:
     """Median angle (deg, seen from the demo spot) between SGP4 and the circular model dt after t0."""
     from backend.orbits import gstime
@@ -253,6 +217,17 @@ def simulate(orb: OrbitEngine, t_end: float, hours: float, hist, geo_enu: np.nda
     return len(ticks), len(handoffs)
 
 
+def other_sats(t0: float) -> dict:
+    """The space stations, Hubble, Kuiper and OneWeb over the demo park (from the Mac's cached copy)."""
+    o = others.Others(DEMO["lat"], DEMO["lon"], DEMO["alt_m"])
+    if not o.load():
+        return {"passes": [], "counts": {}, "labels": o.labels(), "elements": None}
+    el = fleet.circular(o.orb, t0)
+    return {"passes": o.predict(48), "counts": o.counts(), "labels": o.labels(),
+            "elements": {k: v for k, v in el.items() if k != "sel"} | {"group": [o.orb.group[i] for i in el["sel"]],
+                                                                    "label": [others.NAMED.get(int(o.orb.ids[i])) for i in el["sel"]]}}
+
+
 def main() -> None:
     far = km_between(settings.lat, settings.lon, DEMO["lat"], DEMO["lon"])
     print("demo spot is more than", MIN_KM_FROM_HOME, "km from the real dish:", "yes" if far >= MIN_KM_FROM_HOME else "NO")
@@ -261,7 +236,8 @@ def main() -> None:
     t_end = time.time()
     orb = OrbitEngine(DEMO["lat"], DEMO["lon"], DEMO["alt_m"])
     orb.load(refresh=False)
-    els = elements(orb, t_end)
+    F = fleet.Fleet(orb, t_end)          # the whole constellation, its shells and stages (as /api/constellation)
+    els = F.el
     for dt in (600, 86400, 7 * 86400):
         print(f"circular model vs SGP4 after {dt / 3600:g} h: median {check_elements(orb, els, dt):.2f}°")
 
@@ -308,7 +284,7 @@ def main() -> None:
                            "meta": {"passed": True, "median_err_deg": 0.9}, "calibrated": True},
                  "grid": N, "demo": True},
         "grid": {"n": N, "max_theta": MAX_THETA},
-        "elements": {k: v for k, v in els.items() if k != "sel"},
+        "constellation": F.payload(), "fleet": F.summary(), "others": other_sats(t_end),
         "skymap": skymap, "skyline": skyline, "fingerprint": fingerprint, "history": history, "tonight": tonight,
         "alerts": {"prefs": {"offline": True, "train": True, "skyline": True, "rain": False},
                    "push": {"key_present": True, "key_id_known": True, "team_known": True, "devices": 1, "demo": True},

@@ -5,6 +5,8 @@ import { Line2 } from "three/addons/lines/Line2.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { initExplore } from "./explore.js";
+import { initGlobe } from "./globe.js";
+import { initGame } from "./game.js";
 import { PLACES, bearingKm, floorFrac, groundName, labelPriority } from "./places.js";
 
 // ---------------------------------------------------------------- constants
@@ -15,6 +17,7 @@ const TRAIL_TAU = 6;           // s, sweep sparkle decay
 const STORM_WINDOW = 1800;     // s of fade samples shown
 const DISH_TOP = new THREE.Vector3(0, 5.4, 0);
 const BEAM_FROM = DISH_TOP.clone();     // Sky Finder moves it below the camera
+let GLOBE = null, GAME = null;                       // Earth view (globe.js)
 let EX = null;                          // Explore panel + Sky Finder (explore.js)
 const COL = {
   cyan: new THREE.Color("#3ee6ff"), amber: new THREE.Color("#ffb547"),
@@ -32,7 +35,7 @@ const S = {
   handoffs: [], sq: [],       // sq: [t, signal_quality] for a 10 s median
   live: true, playhead: 0, playing: false, speed: 1,
   hover: null, pinned: null, skymap: [], lastLock: null,
-  layers: { geo: true, obs: true, cov: false, labels: true, spin: true, places: true },
+  layers: { geo: true, obs: true, cov: false, labels: true, spin: true, places: true, others: true },
 };
 const nowServer = () => Date.now() / 1000 + (S.clockOffset ?? 0);
 const tView = () => (S.live ? nowServer() : S.playhead);
@@ -403,6 +406,14 @@ const camScale = () => {
 };
 let camFit = 0;                     // camScale when the camera distance was last fitted
 function setCam(name) {
+  document.querySelectorAll("#cams [data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === name));
+  if (name === "earth") {
+    if (EX?.exploring) EX.close();
+    S.pinned = null; tip.classList.add("hidden");
+    controls.enabled = false; GLOBE.open(); camName = "earth";
+    return;
+  }
+  if (GLOBE?.on) { GLOBE.close(); controls.enabled = true; dispatchEvent(new Event("resize")); }
   const c = CAMS[name];
   camName = name;
   camAnim = { t0: performance.now(), from: camera.position.clone(), fromT: controls.target.clone(),
@@ -432,6 +443,7 @@ function applyVisibility() {
   G.obs.visible = S.layers.obs && sky;
   G.cov.visible = S.layers.cov;
   if (G.geo) G.geo.visible = S.layers.geo && sky;
+  if (G.others) G.others.visible = S.layers.others && sky && S.live;
   if (G.places) G.places.visible = S.layers.places && v !== "storm";     // the radar view has its own true-scale map
   G.radar.visible = storm;
   if (G.radarFrame) G.radarFrame.visible = storm;
@@ -468,6 +480,7 @@ function onFrame(f) {
   if (f.lock) S.lastLock = { name: f.lock.name, t: f.t };
   S.handoffs = f.handoffs || S.handoffs;
   if (f.sats) updateSats(f.sats, f.sats_t || f.t);
+  if (f.others) updateOthers(f.others);
   S.cells = f.cells;
   updateHud(f);
 }
@@ -749,6 +762,76 @@ function updateStory(nowMs) {
   set("link-text", lt, "dim");
 }
 
+// ---------------------------------------------------------------- beyond Starlink on the dome
+// Amazon Kuiper and OneWeb as small coloured dots; the ISS, Tiangong and Hubble labelled.
+const OTHER_COL = { kuiper: new THREE.Color("#ff9f43"), oneweb: new THREE.Color("#ff6fa0"), stations: new THREE.Color("#ffffff"), hubble: new THREE.Color("#d9ccff") };
+const OTHERS = new Map();
+function updateOthers(list) {
+  const seen = new Set();
+  for (const s of list) {
+    seen.add(s.norad_id);
+    let o = OTHERS.get(s.norad_id);
+    const p = azel(s.az, s.el);
+    if (!o) { o = { disp: p.clone() }; OTHERS.set(s.norad_id, o); }
+    Object.assign(o, { p, group: s.group, name: s.label || s.name, az: s.az, el: s.el, range_km: s.range_km, alt_km: s.alt_km, label: s.label });
+    if (s.label && !o.sprite) {
+      o.sprite = makeLabel(s.label, { color: "#0b1626", bg: "rgba(236,242,250,0.92)", px: 11, weight: 700, anchorY: -0.5 });
+      scene.add(o.sprite);
+    }
+  }
+  for (const [id, o] of OTHERS) if (!seen.has(id)) {
+    if (o.sprite) { scene.remove(o.sprite); LABELS.splice(LABELS.indexOf(o.sprite), 1); o.sprite.material.map?.dispose(); o.sprite.material.dispose(); }
+    OTHERS.delete(id);
+  }
+}
+function renderOthers(dt) {
+  if (!G.others) { G.others = pointsLayer(400, 3.2, 1); scene.add(G.others); }
+  const w = wBegin(G.others), k = 1 - Math.exp(-dt / 1.2);
+  for (const o of OTHERS.values()) {
+    o.disp.lerp(o.p, k);
+    const c = OTHER_COL[o.group] || OTHER_COL.stations, big = o.label ? 1.6 : 0.8;
+    wPush(w, o.disp.x, o.disp.y, o.disp.z, c.r * big, c.g * big, c.b * big);
+    if (o.sprite) { o.sprite.position.copy(o.disp); o.sprite.visible = G.others.visible; }
+  }
+  wEnd(G.others);
+}
+let geoFlash = 0;
+function flashGeo(nowMs) {           // the lesson's "show me": pulse the TV-satellite belt for a few seconds
+  if (!G.geo || !geoFlash) return;
+  const on = nowMs < geoFlash, k = 0.5 + 0.5 * Math.sin(nowMs / 160);
+  for (const c of G.geo.children) {
+    if (!c.material || c.isSprite) continue;
+    c.userData.op0 ??= c.material.opacity;
+    c.material.opacity = on ? Math.min(1, c.userData.op0 * (1 + 2.5 * k)) : c.userData.op0;
+  }
+  if (!on) geoFlash = 0;
+}
+let toastTimer = 0;
+function toast(html, ms = 9000) {
+  const el = $("toast");
+  el.innerHTML = html; el.classList.remove("hidden");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add("hidden"), ms);
+}
+// What lessons and the Learn tab's buttons can do.
+function act(name, arg) {
+  if (name === "earth") { setCam("earth"); GLOBE.setMode(...String(arg || "shell").split(":")); }
+  else if (name === "focus") { setCam("earth"); GLOBE.focus(+arg); }
+  else if (name === "launch") { setCam("earth"); GLOBE.focusLaunch(arg); }
+  else if (name === "speed") { setCam("earth"); GLOBE.setSpeed(+arg || 600); }
+  else if (name === "game") { EX.close(); setCam("orbit"); setView("sky"); GAME.start(); }
+  else if (name === "view") { EX.close(); setCam("orbit"); setView(arg); }
+  else if (name === "tab") EX.open(arg);
+  else if (name === "geo") {
+    EX.close(); setCam("orbit"); setView("sky"); S.layers.geo = true; $("chk-geo").checked = true;
+    geoFlash = performance.now() + 5000;
+    toast("<b>The orange dashed arc</b> is where TV satellites hang, 35,786 km up over the equator. Your dish keeps its beam well away from it, so in the northern half of the world it mostly looks north.");
+  } else if (name === "slot") {
+    EX.close(); setCam("orbit"); setView("sky");
+    const t = nowServer(), at = new Date((t + slotLeft(t)) * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    toast(`Watch the cyan beam: the next switch is at <b>${at}</b>, then every 15 seconds (:12, :27, :42 and :57 past each minute). When a satellite slides low, the network hands your dish to a better one.`, 16000);
+  }
+}
+
 // ---------------------------------------------------------------- timeline
 const slider = $("tl-slider");
 function range() { const now = nowServer(); const t0 = Math.max(now - 6 * 3600, S.ticks.length ? S.ticks[0][0] : now - 600); return [t0, now]; }
@@ -865,14 +948,16 @@ let down = null;
 canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now() }; lastInteract = performance.now(); });
 canvas.addEventListener("wheel", () => { lastInteract = performance.now(); }, { passive: true });
 canvas.addEventListener("pointermove", (ev) => {
-  if (ev.pointerType !== "mouse" || S.pinned != null) return;
+  if (ev.pointerType !== "mouse" || S.pinned != null || GLOBE.on) return;
   S.hover = pickSat(ev);
   if (S.hover != null) showTip(S.hover, ev.clientX, ev.clientY, false); else tip.classList.add("hidden");
 });
 canvas.addEventListener("pointerup", (ev) => {
   lastInteract = performance.now();
+  if (GLOBE.on) return;
   if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 8 || performance.now() - down.t > 450) return;
   const id = pickSat(ev);
+  GAME.tap(id);
   S.pinned = id; S.hover = null;
   if (id != null) showTip(id, ev.clientX, ev.clientY, ev.pointerType !== "mouse"); else tip.classList.add("hidden");
 });
@@ -900,6 +985,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "1") setView("sky");
   else if (e.key === "2") setView("storm");
   else if (e.key === "3") setView("fusion");
+  else if (e.key === "4") setCam(GLOBE.on ? "orbit" : "earth");
   else if (e.code === "Space" && S.view !== "sky") { e.preventDefault(); togglePlay(); }
   else if (e.key === "l" || e.key === "L") goLive();
   else if (e.key === "?") toggleIntro($("intro").classList.contains("hidden"));
@@ -919,7 +1005,7 @@ async function postFrame(save) {
 }
 $("btn-frame-apply").addEventListener("click", () => postFrame(false));
 $("btn-frame-save").addEventListener("click", () => postFrame(true));
-for (const [id, key] of [["chk-geo", "geo"], ["chk-obs", "obs"], ["chk-cov", "cov"], ["chk-labels", "labels"], ["chk-spin", "spin"], ["chk-places", "places"]]) {
+for (const [id, key] of [["chk-geo", "geo"], ["chk-obs", "obs"], ["chk-cov", "cov"], ["chk-labels", "labels"], ["chk-spin", "spin"], ["chk-places", "places"], ["chk-others", "others"]]) {
   $(id).addEventListener("change", (e) => { S.layers[key] = e.target.checked; });
 }
 
@@ -951,6 +1037,7 @@ function resize() {
   controls.maxDistance = 600 * fit;
   for (const m of FAT) m.resolution.set(w, h);
   for (const l of LABELS) scaleLabel(l);
+  GLOBE?.resize();
   if (G.stars) G.stars.material.size = 1.4 * pixelRatio;
 }
 // On wide screens the story card sits on the right: centre the dome in the space left of it.
@@ -982,10 +1069,14 @@ function frameOnce(nowMs) {
   const gap = nowMs - lastMs, dt = Math.min(0.1, Math.max(0, gap / 1000));
   lastMs = nowMs;
   trackPerf(gap, nowMs);
+  if (GLOBE.on && !EX.ar) { GLOBE.frame(dt, nowMs); updateStory(nowMs); return; }
   if (!EX.ar) stepCam();
   stepTimeline(dt);
   applyVisibility();
   renderDynamic(dt, nowMs);
+  renderOthers(dt);
+  flashGeo(nowMs);
+  GAME.frame();
   declutterPlaces(nowMs);
   renderDish(dt, nowMs);
   EX.frame(dt, nowMs);
@@ -1003,8 +1094,11 @@ function loop(now) { frameOnce(now); requestAnimationFrame(loop); }
 
 buildStatic();
 EX = initExplore({ THREE, S, G, scene, camera, controls, renderer, R, azel, fatLine, makeLabel, setLabel, pointsLayer,
-  wBegin, wPush, wEnd, $, esc, compass, FAT, LABELS, DISH_TOP, BEAM_FROM, setView, scaleLabel, declutter });
-window.__sky = { S, G, camera, THREE, EX, frameOnce: () => frameOnce(performance.now()) };   // debug handle
+  wBegin, wPush, wEnd, $, esc, compass, FAT, LABELS, DISH_TOP, BEAM_FROM, setView, scaleLabel, declutter, act: (n, a) => act(n, a) });
+GAME = initGame({ S, $, esc, now: nowServer, slotLeft, compass });
+GLOBE = initGlobe({ THREE, OrbitControls, renderer, canvas, S, $, esc, compass, now: nowServer, onClose: () => setCam("orbit") });
+$("explore-btn").addEventListener("click", () => { if (GLOBE.on) setCam("orbit"); });
+window.__sky = { S, G, camera, THREE, EX, GLOBE, GAME, frameOnce: () => frameOnce(performance.now()) };   // debug handle
 resize();
 camera.position.copy(CAMS.orbit.pos).multiplyScalar(camScale()); camFit = camScale();
 setView("sky");

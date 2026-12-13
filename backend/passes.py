@@ -12,6 +12,7 @@ import math
 import time
 
 import numpy as np
+from sgp4.api import SatrecArray
 from sgp4.propagation import gstime
 
 from .orbits import jd_parts
@@ -240,3 +241,55 @@ def _event(kind: str, group: list[dict], fresh: bool = False, train: str | None 
             "alt_km": round(alt), "count": len(group),
             "names": [p["name"] for p in sorted(group, key=lambda p: p["start"])][:6], "track": top["track"],
             "duration_min": round((last["end"] - first["start"]) / 60, 1)}
+
+
+def next_passes(orb, idx, t0: float | None = None, hours: float = 24, step: float = 30.0,
+                min_el: float = MIN_EL, limit: int = 3) -> list[list[dict]]:
+    """The next passes over the observer of the satellites at idx, any time of day.
+
+    Each pass: start/end/max time, directions, top elevation, and eye=True when the satellite is sunlit
+    while the sky is dark somewhere in the pass (the times you could see it without a telescope)."""
+    t0 = time.time() if t0 is None else t0
+    idx = [int(i) for i in idx]
+    out: list[list[dict]] = [[] for _ in idx]
+    if not idx or orb.sats is None:
+        return out
+    arr = SatrecArray([orb._objs[i] for i in idx])
+    ts = np.arange(t0, t0 + hours * 3600, step)
+    dark = sun_elevation(orb, ts) <= DARK_SUN_EL
+    el_all = np.empty((len(idx), len(ts)), dtype=np.float32)
+    az_all = np.empty_like(el_all)
+    lit_all = np.zeros(el_all.shape, dtype=bool)
+    for c0 in range(0, len(ts), 360):
+        tc = ts[c0:c0 + 360]
+        jd, fr = jd_parts(tc)
+        err, r, _ = arr.sgp4(jd, fr)
+        sun = sun_eci(tc)[None, :, :]
+        d = np.sum(r * sun, axis=-1)
+        lit = (d > 0) | (np.linalg.norm(r - d[..., None] * sun, axis=-1) > R_SHADOW_KM)
+        enu = (_eci_to_ecef(r, tc) - orb.obs_ecef) @ orb.enu_m.T
+        rng = np.linalg.norm(enu, axis=-1)
+        sl = slice(c0, c0 + len(tc))
+        el_all[:, sl] = np.where(err == 0, np.degrees(np.arcsin(np.clip(enu[..., 2] / np.where(rng > 0, rng, 1), -1, 1))), -90)
+        az_all[:, sl] = np.degrees(np.arctan2(enu[..., 0], enu[..., 1])) % 360
+        lit_all[:, sl] = lit
+    for k in range(len(idx)):
+        up = el_all[k] >= min_el
+        j = 0
+        while j < len(ts) and len(out[k]) < limit:
+            if not up[j]:
+                j += 1
+                continue
+            e = j
+            while e + 1 < len(ts) and up[e + 1]:
+                e += 1
+            m = j + int(np.argmax(el_all[k, j:e + 1]))
+            out[k].append({"start": float(ts[j]), "end": float(ts[e]), "max_t": float(ts[m]),
+                           "max_el": round(float(el_all[k, m]), 1), "max_az": round(float(az_all[k, m]), 1),
+                           "from": compass(float(az_all[k, j])), "to": compass(float(az_all[k, e])),
+                           "start_az": round(float(az_all[k, j]), 1), "end_az": round(float(az_all[k, e]), 1),
+                           "eye": bool(np.any(lit_all[k, j:e + 1] & dark[j:e + 1])),
+                           "track": [[round(float(az_all[k, q]), 1), round(float(el_all[k, q]), 1)]
+                                     for q in range(j, e + 1, max(1, (e - j) // 24))]})
+            j = e + 1
+    return out

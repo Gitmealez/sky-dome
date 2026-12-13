@@ -77,6 +77,16 @@ sys.exit(0 if km >= 300 else 3)
 PY
     # Alerts and Sky Finder: the push entitlement and every permission prompt's wording must be inside.
     codesign -d --entitlements :- "$app" 2>/dev/null | grep -q "aps-environment" || { echo "STOP: no push entitlement in the app"; exit 1; }
+    # 1.1: the widget and Live Activity ride inside the app, and both read the pairing from one shared keychain group.
+    appex="$app/PlugIns/SkyDomeWidgets.appex"
+    [ -d "$appex" ] || { echo "STOP: the widget extension is missing from the app"; exit 1; }
+    [ -f "$appex/PrivacyInfo.xcprivacy" ] || { echo "STOP: no privacy manifest in the widget"; exit 1; }
+    [ "$(/usr/libexec/PlistBuddy -c 'Print NSSupportsLiveActivities' "$app/Info.plist" 2>/dev/null)" = "true" ] || { echo "STOP: Live Activities key missing"; exit 1; }
+    [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$appex/Info.plist")" = "$build" ] || { echo "STOP: the widget's build number doesn't match the app's"; exit 1; }
+    for b in "$app" "$appex"; do
+        codesign -d --entitlements :- "$b" 2>/dev/null | grep -q "skydome.shared" || { echo "STOP: shared keychain group missing from $(basename "$b")"; exit 1; }
+        /usr/libexec/PlistBuddy -c 'Print SkyKeychainGroup' "$b/Info.plist" 2>/dev/null | grep -q '^[A-Z0-9]\{10\}\..*skydome\.shared$' || { echo "STOP: SkyKeychainGroup not filled in for $(basename "$b")"; exit 1; }
+    done
     # iPhone only: an iPad build needs all four orientations, and App Store Connect refuses it otherwise.
     [ "$(/usr/libexec/PlistBuddy -c 'Print UIDeviceFamily' "$app/Info.plist" | grep -c '^ *[0-9]')" = "1" ] || { echo "STOP: the app is built for more than iPhone"; exit 1; }
     for key in NSCameraUsageDescription NSMotionUsageDescription NSLocationWhenInUseUsageDescription NSPhotoLibraryAddUsageDescription; do

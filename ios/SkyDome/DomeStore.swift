@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 /// Where the dome lives (server URL, in UserDefaults) and its key (token, in the Keychain).
 @Observable
@@ -32,8 +33,28 @@ final class DomeStore {
 
     init() {
         if let s = UserDefaults.standard.string(forKey: "serverURL") { serverURL = URL(string: s) }
-        token = Keychain.read()
         demo = UserDefaults.standard.bool(forKey: "demoMode")
+        token = SharedPairing.token ?? Keychain.read()
+        migrate()
+    }
+
+    /// Sky Dome 1.0 kept the key where only the app could read it. Copy it (and the address) to the shared
+    /// group the widget reads; delete the old item only once the copy reads back the same, so a failed copy
+    /// can never lose the pairing.
+    private func migrate() {
+        if let legacy = Keychain.read() {
+            if SharedPairing.token == nil { SharedPairing.write(SharedPairing.tokenAccount, legacy) }
+            if SharedPairing.token == legacy { Keychain.delete() }
+        }
+        if let url = serverURL, SharedPairing.serverURL != url { SharedPairing.write(SharedPairing.urlAccount, url.absoluteString) }
+        shareMode()
+    }
+
+    /// What the widget should show: your dish, the demo, or "open Sky Dome to pair".
+    private func shareMode() {
+        let mode = isConfigured ? "live" : (demo ? "demo" : "none")
+        if SharedPairing.mode != mode { SharedPairing.write(SharedPairing.modeAccount, mode) }
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     var isConfigured: Bool { serverURL != nil && !(token ?? "").isEmpty }
@@ -44,12 +65,14 @@ final class DomeStore {
     func startDemo() {
         demo = true
         UserDefaults.standard.set(true, forKey: "demoMode")
+        shareMode()
         reload()
     }
 
     func leaveDemo() {
         demo = false
         UserDefaults.standard.removeObject(forKey: "demoMode")
+        shareMode()
         reload()
     }
 
@@ -76,9 +99,12 @@ final class DomeStore {
         serverURL = url
         self.token = token
         UserDefaults.standard.set(url.absoluteString, forKey: "serverURL")
-        Keychain.write(token)
+        // The shared group first (the widget reads it); the app-only item only if that fails.
+        if SharedPairing.write(SharedPairing.tokenAccount, token) { Keychain.delete() } else { Keychain.write(token) }
+        SharedPairing.write(SharedPairing.urlAccount, url.absoluteString)
         demo = false
         UserDefaults.standard.removeObject(forKey: "demoMode")
+        shareMode()
         reload()
     }
 
@@ -87,6 +113,9 @@ final class DomeStore {
         token = nil
         UserDefaults.standard.removeObject(forKey: "serverURL")
         Keychain.delete()
+        SharedPairing.delete(SharedPairing.tokenAccount)
+        SharedPairing.delete(SharedPairing.urlAccount)
+        shareMode()
         reload()
     }
 

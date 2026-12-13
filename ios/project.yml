@@ -15,7 +15,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0"
+    MARKETING_VERSION: "1.1"
     CURRENT_PROJECT_VERSION: "1"
     SKY_BUNDLE_PREFIX: com.example
     PRODUCT_BUNDLE_IDENTIFIER: $(SKY_BUNDLE_PREFIX).skydome
@@ -30,22 +30,29 @@ targets:
     platform: iOS
     sources:
       - path: SkyDome
+      - path: Shared               # pairing storage and the Live Activity's fields, shared with the widget
       - path: ../web               # the page itself, for the built-in demo (DemoSchemeHandler)
         type: folder
         buildPhase: resources
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"   # iPhone only; XcodeGen's app-target default ("1,2") would override the project's
+    dependencies:
+      - target: SkyDomeWidgets            # embedded in the app (PlugIns/)
     entitlements:
       path: SkyDome/SkyDome.entitlements
       properties:
         aps-environment: development      # Xcode switches it to production when exporting for TestFlight
+        keychain-access-groups:           # the pairing, readable by the widget too
+          - $(AppIdentifierPrefix)$(SKY_BUNDLE_PREFIX).skydome.shared
     info:
       path: SkyDome/Info.plist
       properties:
         CFBundleDisplayName: Sky Dome
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SkyKeychainGroup: $(AppIdentifierPrefix)$(SKY_BUNDLE_PREFIX).skydome.shared
+        NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: pairing
             CFBundleURLSchemes: [skydome]
@@ -61,3 +68,30 @@ targets:
         NSPhotoLibraryAddUsageDescription: Lets you save the day poster to your photos.
         # Only Apple's own HTTPS (URLSession, WebKit); no encryption of our own.
         ITSAppUsesNonExemptEncryption: false
+
+  SkyDomeWidgets:
+    # The home/Lock Screen widget and the pass countdown Live Activity.
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SkyDomeWidgets
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SKY_BUNDLE_PREFIX).skydome.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+    entitlements:
+      path: SkyDomeWidgets/SkyDomeWidgets.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(SKY_BUNDLE_PREFIX).skydome.shared
+    info:
+      path: SkyDomeWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Sky Dome
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SkyKeychainGroup: $(AppIdentifierPrefix)$(SKY_BUNDLE_PREFIX).skydome.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

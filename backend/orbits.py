@@ -99,8 +99,9 @@ def _satrec(rec: dict) -> Satrec:
 
 
 class OrbitEngine:
-    def __init__(self, lat: float = settings.lat, lon: float = settings.lon, alt_m: float = settings.alt_m):
+    def __init__(self, lat: float = settings.lat, lon: float = settings.lon, alt_m: float = settings.alt_m, gp_file=GP_FILE):
         self.lat, self.lon = lat, lon
+        self.gp_file = gp_file                     # another file for satellites that aren't Starlink (others.py)
         self.obs_ecef = _observer_ecef(lat, lon, alt_m / 1000.0)
         self.enu_m = _ecef_to_enu_matrix(lat, lon)
         self.loaded_mtime = 0.0
@@ -109,16 +110,20 @@ class OrbitEngine:
         self.sats: SatrecArray | None = None
         self.dishable = np.zeros(0, dtype=bool)
         self.launch: list[str] = []
+        self.objid: list[str] = []                 # international designator, e.g. "2026-256A"
+        self.revs = np.zeros(0, dtype=np.int64)    # orbits completed at the element set's epoch
+        self._objs: list[Satrec] = []
+        self.group: list[str] = []
 
     def load(self, refresh: bool = True) -> None:
-        if refresh:
+        if refresh and self.gp_file == GP_FILE:
             refresh_gp()
-        mtime = GP_FILE.stat().st_mtime
+        mtime = self.gp_file.stat().st_mtime
         if self.sats is not None and mtime == self.loaded_mtime:
             return
         now = datetime.now(timezone.utc)
         recs, sats = [], []
-        for rec in json.loads(GP_FILE.read_text()):
+        for rec in json.loads(self.gp_file.read_text()):
             try:
                 ep = datetime.strptime(rec["EPOCH"], "%Y-%m-%dT%H:%M:%S.%f").replace(tzinfo=timezone.utc)
                 if (now - ep).days > STALE_EPOCH_DAYS:
@@ -129,6 +134,9 @@ class OrbitEngine:
                 continue
         self.names = [r["OBJECT_NAME"] for r in recs]
         self.launch = [r.get("OBJECT_ID", "")[:8] for r in recs]          # e.g. "2026-256": groups launch trains
+        self.objid = [r.get("OBJECT_ID", "") for r in recs]
+        self.group = [r.get("_GROUP", "starlink") for r in recs]
+        self.revs = np.array([int(r.get("REV_AT_EPOCH") or 0) for r in recs], dtype=np.int64)
         self.ids = np.array([int(r["NORAD_CAT_ID"]) for r in recs], dtype=np.int64)
         self.dishable = np.array(["[DTC]" not in n for n in self.names])   # direct-to-cell sats excluded
         self._objs = sats

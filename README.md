@@ -116,10 +116,37 @@ One button (✦ Explore) opens everything beyond the live dome:
   7 days (raw map writes for 1 day).
 - **Alerts:** push notifications to the iPhone app, sent by this Mac straight to Apple (see below), with an
   on/off switch per kind and the log of what was sent (which also works without push).
+- **Learn:** the whole fleet right now (in orbit, launched, came back down), space weather from NOAA SWPC
+  (Kp now, the last week, a 3-day forecast, and why storms drag satellites down), the Starlinks coming down
+  soonest with their next pass over you, eight short lessons each with a *Show me* that drives the dome or the
+  globe, and **Guess the next satellite**: before each 15 s switch, tap the one you think the dish will pick
+  (scores stay in the browser). `web/learn.js`, `web/game.js`.
+- **Tonight** also shows the next Starlink launch with a countdown (The Space Devs' Launch Library 2, fetched
+  at most every 3 h; free tier is 15 requests an hour) and the ISS, Tiangong and Hubble passes you could see.
 - **Sky Finder** (iPhone app only): hold the phone up and the satellites, your dish's beam, the TV-satellite
   belt, blocked sky and the treeline are drawn over the camera, steered by the phone's motion sensors in a
   true-north frame. The Sun and Moon are marked so you can check the fit. The phone's location stays inside
   the page (true north, and a note when you're away from your dish).
+
+## Earth view (🌍 Earth, key `4`)
+
+Every Starlink on a globe (`web/globe.js`, `web/orbit.js`), moving in real time from circular orbits the Mac
+fits to each satellite (`backend/fleet.py`). Colour by **shell** (found from the data: the densest ±10 km band
+of at least 300 satellites per tilt), **life stage** (climbing, working, being lowered, coming down; from launch
+age, height and a daily height log in `data/alt_history.json`) or **launch year**. Tap a satellite for its life
+story: launch, age, orbits flown, distance travelled, where it is, and when it next passes over you; its orbital
+plane and ground track are drawn. **+ Others** adds Amazon Kuiper, OneWeb, the space stations and Hubble
+(`backend/others.py`; each CelesTrak group fetched at most every 12 h). The world map is Natural Earth via
+world-atlas (`web/vendor/countries-110m.json`, ISC). The SATCAT (launch and decay dates) is fetched at most daily.
+
+## iPhone widget and Live Activity (app 1.1)
+
+A Home Screen widget (small, medium) and a Lock Screen widget show satellites overhead, the dish's state,
+blocked sky, the next passes you can see and the next launch, from `GET /api/widget` (no coordinates). When the
+Mac can't be reached it shows the last answer with its time. In Tonight, tap a pass, then **Count down on my
+Lock Screen** for a Live Activity (Lock Screen and Dynamic Island). The page shows that button only when the
+app tells it it can (`window.__skyApp`), so 1.0 never sees it. The pairing moved to a keychain group the widget
+shares (`ios/Shared/SharedPairing.swift`); 1.0's key item is copied there and deleted only once the copy reads back.
 
 ### Alerts setup (once)
 
@@ -225,6 +252,13 @@ unverified until the first real rain event.
 | `GET /api/skymap` | every observed cell with az/el (obstruction overlay) |
 | `GET /api/history?minutes=120` | ticks, map events, handoffs (SQLite; the timeline shows up to 6 h) |
 | `GET /api/tonight` | visible passes and launch trains for the next 24 h, twilight times |
+| `GET /api/constellation` | every Starlink's circular elements, shell, stage and launch (gzip, ~220 KB) |
+| `GET /api/fleet` | fleet counts, shells, the coming-down watch list with next passes, recent reentries |
+| `GET /api/sat/{norad}` | one satellite's life story and next passes over you |
+| `GET /api/others` · `GET /api/others/elements` | ISS, Tiangong and Hubble passes; Kuiper, OneWeb, stations elements |
+| `GET /api/spaceweather` | NOAA SWPC Kp now, last week, 3-day forecast, F10.7 |
+| `GET /api/launches` | upcoming and recent Starlink launches (Launch Library 2) |
+| `GET /api/widget` | the iPhone widget's summary |
 | `GET /api/skyline` | blocked-sky share by direction, silhouette, panorama cells, daily history |
 | `GET /api/fingerprint?hours=24` | beam positions, switches and satellites seen, per-hour counts |
 | `GET /api/alerts` · `POST /api/alerts/prefs` · `POST /api/alerts/test` | alert switches, push status (yes/no), log |

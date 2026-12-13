@@ -6,6 +6,7 @@ Run: ./start.sh (serve.py: loopback :8000 for this Mac, token-gated :8001 for Ta
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import time
 from collections import deque
@@ -21,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import dish, insights, passes, radar
+from backend import dish, feeds, fleet, insights, others, passes, radar
 from backend.alerts import Alerts
 from backend.push import Push
 from backend.config import DATA, WEB, settings
@@ -67,6 +68,14 @@ class State:
         self.tonight: dict | None = None       # cached pass prediction (recomputed every 30 min)
         self.push = Push()
         self.alerts = Alerts(self.push)
+        self.fleet: fleet.Fleet | None = None     # the whole constellation (rebuilt after each orbit refresh)
+        self.fleet_json: bytes | None = None
+        self.fleet_gz: bytes | None = None
+        self.fleet_summary: dict | None = None
+        self.fleet_mtime = 0.0
+        self.others = others.Others()           # stations, Hubble, Kuiper, OneWeb: never in self.orb (the lock matcher's)
+        self.others_visible: list[dict] = []
+        self.others_json: bytes | None = None
 
 
 S = State()
@@ -126,6 +135,7 @@ async def tick() -> None:
 
     if t - S.visible_t >= 2.0:
         S.visible = await asyncio.to_thread(S.orb.visible, t)
+        S.others_visible = await asyncio.to_thread(S.others.visible, t)
         S.visible_t = t
 
     # persist
@@ -156,6 +166,7 @@ async def tick() -> None:
     }
     if S.frames % 2 == 1 or S.last_frame is None:
         frame["sats"] = S.visible
+        frame["others"] = S.others_visible
     S.last_frame = frame
     await broadcast(frame)
 
@@ -209,6 +220,14 @@ async def tonight_refresher() -> None:
             await asyncio.to_thread(insights.record_daily, S.sky)
         except Exception as exc:
             print("[skyline] daily summary failed:", exc)
+        try:
+            await asyncio.to_thread(S.others.predict)
+        except Exception as exc:
+            print("[others] passes failed:", exc)
+        try:
+            await asyncio.to_thread(fleet.record_alt, S.orb)
+        except Exception as exc:
+            print("[fleet] altitude log failed:", exc)
         await asyncio.sleep(1800)
 
 
@@ -274,12 +293,55 @@ async def auto_resetter() -> None:
                 print("[sky] auto map reset failed:", exc)
 
 
+def build_others() -> None:
+    o = S.others
+    if o.orb.sats is None:
+        return
+    el = fleet.circular(o.orb, time.time())
+    body = {k: v for k, v in el.items() if k != "sel"} | {"group": [o.orb.group[i] for i in el["sel"]],
+                                                          "label": [others.NAMED.get(int(o.orb.ids[i])) for i in el["sel"]]}
+    S.others_json = gzip.compress(json.dumps(body, separators=(",", ":")).encode(), 6)
+    o.predict()
+
+
+def build_fleet() -> None:
+    f = fleet.Fleet(S.orb)
+    body = json.dumps(f.payload(), separators=(",", ":")).encode()
+    summary = f.summary()
+    S.fleet, S.fleet_json, S.fleet_gz, S.fleet_summary = f, body, gzip.compress(body, 6), summary
+    S.fleet_mtime = S.orb.loaded_mtime
+
+
 async def orbit_refresher() -> None:
     while True:
         try:
             await asyncio.to_thread(S.orb.load, True)
         except Exception as exc:
             print("[orbits] load failed:", exc)
+        try:                       # stations, Hubble, Kuiper, OneWeb: each group at most every 12 h
+            await asyncio.to_thread(others.refresh)
+            if await asyncio.to_thread(S.others.load) or S.others_json is None:
+                await asyncio.to_thread(build_others)
+        except Exception as exc:
+            print("[others] refresh failed:", exc)
+        try:                       # catalogue at most daily; the fleet whenever new elements arrive
+            new_cat = await asyncio.to_thread(fleet.refresh_satcat)
+            if new_cat or S.orb.loaded_mtime != S.fleet_mtime or (S.fleet and time.time() - S.fleet.t0 > 3 * 3600):
+                await asyncio.to_thread(build_fleet)
+        except Exception as exc:
+            print("[fleet] build failed:", exc)
+        await asyncio.sleep(600)
+
+
+async def feeds_refresher() -> None:
+    """Space weather (30 min) and launches (3 h): each refresh checks its own cache age."""
+    await asyncio.sleep(15)
+    while True:
+        for fn in (feeds.refresh_spaceweather, feeds.refresh_launches):
+            try:
+                await asyncio.to_thread(fn)
+            except Exception as exc:
+                print(f"[feeds] {fn.__name__} failed:", exc)
         await asyncio.sleep(600)
 
 
@@ -288,7 +350,8 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(S.orb.load, True)
     tasks = [asyncio.create_task(poller()), asyncio.create_task(orbit_refresher()),
              asyncio.create_task(cells_saver()), asyncio.create_task(auto_resetter()),
-             asyncio.create_task(tonight_refresher()), asyncio.create_task(alert_checker())]
+             asyncio.create_task(tonight_refresher()), asyncio.create_task(alert_checker()),
+             asyncio.create_task(feeds_refresher())]
     yield
     for t in tasks:
         t.cancel()
@@ -385,6 +448,117 @@ def tonight():
                 "faint": [e for e in t["faint"] if e["end"] >= now], "now": now}
 
 
+@app.get("/api/constellation")
+def constellation(request: Request):
+    """Every Starlink as circular elements, plus shells and life stages, for the Earth view."""
+    if S.fleet_json is None:
+        return JSONResponse({"pending": True}, status_code=202)
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(S.fleet_gz, media_type="application/json", headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+    return Response(S.fleet_json, media_type="application/json")
+
+
+@app.get("/api/fleet")
+def fleet_summary():
+    if S.fleet_summary is None:
+        return JSONResponse({"pending": True}, status_code=202)
+    return S.fleet_summary
+
+
+@app.get("/api/sat/{norad}")
+def sat_story(norad: int):
+    if S.fleet is None:
+        return JSONResponse({"pending": True}, status_code=202)
+    st = S.fleet.story(norad)
+    if st is None:
+        return JSONResponse({"detail": "unknown satellite"}, status_code=404)
+    return st
+
+
+@app.get("/api/others")
+def others_summary():
+    """Passes of the ISS, Tiangong and Hubble over the dish, and how big the other constellations are."""
+    now = time.time()
+    return {"passes": [p for p in S.others.passes if p["end"] >= now], "counts": S.others.counts(), "labels": S.others.labels()}
+
+
+@app.get("/api/others/elements")
+def others_elements():
+    if S.others_json is None:
+        return JSONResponse({"pending": True}, status_code=202)
+    return Response(S.others_json, media_type="application/json", headers={"Content-Encoding": "gzip"})
+
+
+@app.get("/api/spaceweather")
+def spaceweather():
+    sw = feeds.spaceweather()
+    return sw if sw else JSONResponse({"pending": True}, status_code=202)
+
+
+@app.get("/api/launches")
+def launches():
+    ll = feeds.launches()
+    if not ll:
+        return JSONResponse({"pending": True}, status_code=202)
+    fresh = {e.get("launch") for e in (S.tonight or {}).get("events", []) if e.get("kind") == "train" and e.get("fresh")}
+    nxt = {}
+    for e in (S.tonight or {}).get("events", []):
+        if e.get("kind") == "train" and e["end"] >= time.time():
+            nxt.setdefault(e.get("launch"), e["start"])
+    for l in ll["previous"]:                # a launch whose train crosses your dark sky soon: say when
+        d = (l.get("designator") or "")[:8]
+        l["train_tonight"] = nxt.get(d) if d in fresh or d in nxt else None
+        if S.fleet and d:
+            l["in_orbit"] = sum(1 for x in S.fleet.lid if x == d)
+    return ll
+
+
+_blk = [0.0, None]
+
+
+def _blocked_pct():
+    if time.time() - _blk[0] > 300:
+        try:
+            _blk[:] = [time.time(), insights.summary(S.sky).get("blocked_pct")]
+        except Exception:
+            _blk[0] = time.time()
+    return _blk[1]
+
+
+@app.get("/api/widget")
+def widget():
+    """What the iPhone widget shows, small enough for its refresh budget. No coordinates."""
+    now = time.time()
+    lock = (S.last_frame or {}).get("lock")
+    ev = []
+    for e in (S.tonight or {}).get("events", []):
+        if e["end"] < now or e.get("duration_min", 1) <= 0:
+            continue
+        kind = "train" if e["kind"] == "train" else "low" if e["kind"] == "low" else "pass"
+        ev.append({"start": e["start"], "end": e["end"], "kind": kind, "fresh": bool(e.get("fresh")),
+                   "name": (("Launch train" if e.get("fresh") else "Satellite string") if kind == "train" else (e.get("names") or ["Starlink"])[0]),
+                   "max_el": e["max_el"], "from": e["from"], "to": e["to"]})
+    for p in S.others.passes:
+        if p.get("eye") and p["end"] >= now:
+            ev.append({"start": p["start"], "end": p["end"], "kind": "station", "fresh": False, "name": p["name"],
+                       "max_el": p["max_el"], "from": p["from"], "to": p["to"]})
+    ev.sort(key=lambda e: e["start"])
+    ll = feeds.launches() or {}
+    nl = next((l for l in ll.get("upcoming", []) if l.get("net") and l["net"] > now - 1800), None)
+    st = S.status or {}
+    return {
+        "t": now,
+        "dish_online": now - S.last_ok < 10,
+        "lock": {"name": lock["name"], "el": round(lock["el"]), "dir": passes.compass(lock["az"])} if lock else None,
+        "overhead": len(S.visible),
+        "blocked_pct": _blocked_pct(),     # the same number as Trees & roof (the dish's own figure counts time, not sky)
+        "signal": st.get("signalQuality"),
+        "next": ev[:6],
+        "launch": {"name": nl["name"], "net": nl["net"], "exact": nl.get("precision") in ("Second", "Minute", "Hour"),
+                   "satellites": nl.get("satellites")} if nl else None,
+    }
+
+
 class PushRegistration(BaseModel):
     token: str
     topic: str
@@ -475,7 +649,7 @@ async def ws_endpoint(ws: WebSocket):
     S.clients.add(ws)
     try:
         if S.last_frame:
-            await ws.send_text(json.dumps(S.last_frame | {"sats": S.visible}, separators=(",", ":")))
+            await ws.send_text(json.dumps(S.last_frame | {"sats": S.visible, "others": S.others_visible}, separators=(",", ":")))
         while True:
             await ws.receive_text()      # keepalive / ignore client messages
     except WebSocketDisconnect:
