@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import dish, feeds, fleet, insights, others, passes, radar
+from backend import dish, feeds, fleet, insights, others, passes, planes, radar
 from backend.alerts import Alerts
 from backend.push import Push
 from backend.config import DATA, WEB, settings
@@ -73,6 +73,7 @@ class State:
         self.fleet_gz: bytes | None = None
         self.fleet_summary: dict | None = None
         self.fleet_mtime = 0.0
+        self.planes = planes.from_env(settings.lat, settings.lon, settings.alt_m)   # USB ADS-B receiver, if any
         self.others = others.Others()           # stations, Hubble, Kuiper, OneWeb: never in self.orb (the lock matcher's)
         self.others_visible: list[dict] = []
         self.others_json: bytes | None = None
@@ -138,6 +139,8 @@ async def tick() -> None:
         S.others_visible = await asyncio.to_thread(S.others.visible, t)
         S.visible_t = t
 
+    await asyncio.to_thread(S.planes.read, t)
+
     # persist
     S.hist.add_tick(t, sq, beam, sample, lock)
     S.hist.add_events([(round(e.t, 2), e.idx, e.snr, round(float(az[e.idx]), 2), round(float(el[e.idx]), 2))
@@ -164,6 +167,9 @@ async def tick() -> None:
         "frame_tf": S.sky.tf.key,
         "map": {"frame": sky.frame, "observed": int((sky.snr >= 0).sum()), "events_total": sky.total_events},
     }
+    frame["planes_rx"] = S.planes.status()
+    if S.planes.planes:
+        frame["planes"] = S.planes.planes      # fields: backend.planes.FIELDS
     if S.frames % 2 == 1 or S.last_frame is None:
         frame["sats"] = S.visible
         frame["others"] = S.others_visible
@@ -240,7 +246,8 @@ async def alert_checker() -> None:
                 growth = await asyncio.to_thread(insights.week_growth, S.sky)
             except Exception:              # never let the skyline check stop the offline/train alerts
                 growth = None
-            await asyncio.to_thread(S.alerts.check, last_ok=S.last_ok, tonight=S.tonight, growth=growth, storm=storm)
+            await asyncio.to_thread(S.alerts.check, last_ok=S.last_ok, tonight=S.tonight, growth=growth, storm=storm,
+                                    stations=list(S.others.passes))
         except Exception as exc:
             print("[alerts] check failed:", exc)
         await asyncio.sleep(60)
@@ -386,6 +393,7 @@ def health():
                               "median_err_deg": meta.get("median_err_deg"), "passed": meta.get("passed"),
                               "time_offset_s": S.sky.tf.time_offset_s},
         "baseline": S.storm.status(),
+        "planes": S.planes.status(),
         "map_events_total": S.sky.total_events,
         "map_observed_now": int((S.sky.snr >= 0).sum()) if S.sky.snr is not None else None,
         "map_resets": S.map_resets[-5:],
@@ -480,6 +488,33 @@ def others_summary():
     """Passes of the ISS, Tiangong and Hubble over the dish, and how big the other constellations are."""
     now = time.time()
     return {"passes": [p for p in S.others.passes if p["end"] >= now], "counts": S.others.counts(), "labels": S.others.labels()}
+
+
+@app.get("/api/sky_at")
+def sky_at(t: float):
+    """The sky over the dish at a time in the next 12 hours (the page's time slider): every Starlink above
+    the dish's lowest angle, where it is 20 s later (so the page can draw which way it moves), and whether
+    it is sunlit; plus the stations and Hubble. No coordinates in the reply."""
+    now = time.time()
+    t = min(max(float(t), now), now + 12 * 3600)
+    if S.orb.sats is None:
+        return {"t": t, "sats": [], "others": []}
+    ts = np.array([t, t + 20.0])
+    enu, _, _, ok = S.orb.topocentric(ts)
+    az = np.degrees(np.arctan2(enu[..., 0], enu[..., 1])) % 360
+    el = np.degrees(np.arcsin(np.clip(enu[..., 2], -1, 1)))
+    sel = np.where(ok[:, 0] & (el[:, 0] >= settings.min_el_deg))[0]
+    jd, fr = passes.jd_parts(ts[:1])
+    _, r, _ = S.orb.sats.sgp4(jd, fr)                                   # TEME km, (S,1,3)
+    sun = passes.sun_eci(ts[:1])[None, :, :]
+    d = np.sum(r * sun, axis=-1)
+    lit = ((d > 0) | (np.linalg.norm(r - d[..., None] * sun, axis=-1) > passes.R_SHADOW_KM))[:, 0]
+    sun_el = float(passes.sun_elevation(S.orb, ts[:1])[0])
+    rows = [[int(S.orb.ids[i]), S.orb.names[i], round(float(az[i, 0]), 2), round(float(el[i, 0]), 2),
+             round(float(az[i, 1]), 2), round(float(el[i, 1]), 2), bool(lit[i])] for i in sel]
+    oth = [[o["norad_id"], o["name"], round(o["az"], 2), round(o["el"], 2), o.get("group"), o.get("label")]
+           for o in S.others.visible(t)]
+    return {"t": t, "sun_el": round(sun_el, 1), "dark": sun_el < passes.DARK_SUN_EL, "sats": rows, "others": oth}
 
 
 @app.get("/api/others/elements")

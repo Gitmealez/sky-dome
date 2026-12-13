@@ -13,7 +13,7 @@ export function initExplore(K) {
   const { THREE, S, G, scene, camera, controls, renderer, R, azel, fatLine, makeLabel, setLabel,
     pointsLayer, wBegin, wPush, wEnd, $, esc, compass, FAT, LABELS, DISH_TOP, BEAM_FROM, setView, scaleLabel, declutter, act } = K;
   const native = window.webkit?.messageHandlers?.skydome || null;
-  const X = { open: false, tab: "tonight", data: {}, sel: null, replay: null, ar: null, wall: true, loadedAt: {} };
+  const X = { open: false, tab: "all", data: {}, sel: null, replay: null, ar: null, wall: true, loadedAt: {} };
   const overlay = new THREE.Group(); scene.add(overlay);      // per-tab drawings on the dome
   const heat = pointsLayer(20000, 2.6, 0.9); heat.visible = false; scene.add(heat);
   const arGroup = new THREE.Group(); arGroup.visible = false; scene.add(arGroup);
@@ -55,9 +55,11 @@ export function initExplore(K) {
   }
   function tab(name) {
     X.tab = name; X.sel = null;
+    if (native) $("ex-finder").classList.toggle("hidden", name === "all");     // All has its own Sky Finder tile
     document.querySelectorAll("#ex-tabs [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
     drop(overlay); stopReplay(true);
     render();
+    if (name === "all") return;                    // the feature grid needs no data
     const src = { tonight: "/api/tonight", learn: "/api/fleet", skyline: "/api/skyline", day: "/api/fingerprint?hours=24", alerts: "/api/alerts" }[name];
     for (const [key, url] of { tonight: [["launches", "/api/launches"], ["others", "/api/others"]], learn: [["sw", "/api/spaceweather"]] }[name] || []) extra(name, key, url);
     if (Date.now() - (X.loadedAt[name] || 0) > 60000 || !X.data[name] || X.data[name].pending) {
@@ -75,12 +77,12 @@ export function initExplore(K) {
   }
   const H = { esc, when: (t) => when(t), num: (n) => Number(n || 0).toLocaleString() };
   function render() {
-    body.innerHTML = ({ tonight: tonightHTML, learn: () => learnHTML(X.data.learn, X.data.sw, H), skyline: skylineHTML, day: dayHTML, alerts: alertsHTML })[X.tab]();
+    body.innerHTML = ({ all: allHTML, tonight: tonightHTML, learn: () => learnHTML(X.data.learn, X.data.sw, H), skyline: skylineHTML, day: dayHTML, alerts: alertsHTML })[X.tab]();
     wire();
   }
   function draw() {
     drop(overlay);
-    ({ tonight: drawTonight, learn: () => {}, skyline: drawSkyline, day: drawDay, alerts: () => {} })[X.tab]();
+    ({ all: () => {}, tonight: drawTonight, learn: () => {}, skyline: drawSkyline, day: drawDay, alerts: () => {} })[X.tab]();
     peek();
   }
   // On phones the sheet shrinks while something is drawn on the dome, so you can see it.
@@ -100,6 +102,38 @@ export function initExplore(K) {
       <span class="ev-main"><b>${title}</b><span>${what}: ${compass(e.start_az) === compass(e.end_az) ? `in the ${compass(e.start_az)}` : `from the ${compass(e.start_az)} to the ${compass(e.end_az)}`}, up to ${Math.round(e.max_el)}°, ${e.duration_min < 1 ? "under a minute" : `${Math.round(e.duration_min)} min`}</span></span>
       <span class="badge b-${badge}">${badge === "eye" ? "eyes" : badge === "station" ? "daylight" : badge}</span></button>`;
   }
+  // ------------------------------------------------------------- All: every feature, one tap away
+  function allHTML() {
+    const T = [
+      ["🌙", "Tonight", "What crosses your sky: the space station, launch trains, bright passes", "tab:tonight"],
+      ["🔍", "Find", "Any Starlink, the ISS, Hubble, or an airplane by callsign", "find"],
+      native && ["◎", "Sky Finder", "Hold your iPhone up: satellites and the beam over the camera", "finder"],
+      ["✈", "Airplanes", "Planes over you, military and anonymous ones too", "planes"],
+      ["⏩", "Sky later", "Slide up to 12 hours ahead and see the predicted sky", "later"],
+      ["🌍", "Earth view", "Every Starlink around the planet, and each one's life story", "earth"],
+      ["🌧", "Weather", "Rain radar, and how much it fades your signal", "view:both"],
+      ["⏪", "Rewind", "Replay the last hours of your dish's beam", "replay"],
+      ["🎯", "Guess game", "Guess which satellite your dish picks next", "game"],
+      ["📚", "Learn", "The fleet, space weather, satellites coming down, lessons", "tab:learn"],
+      ["🌳", "Trees & roof", "What blocks your dish, mapped from its own beam", "tab:skyline"],
+      ["📈", "Dish's day", "Your last 24 hours: switches, dropouts, signal", "tab:day"],
+      ["🔔", "Alerts", "Get told when the station passes or your dish drops", "tab:alerts"],
+      ["🔴", "Night vision", "A red screen that keeps your eyes used to the dark", "red"],
+      window.__skyApp && ["🎙", "Siri", "Ask what your dish is tracking, or when the next pass is", "siri"],
+      ["⚙", "Layers & settings", "Labels, places, the TV belt, airplanes on or off", "settings"],
+    ].filter(Boolean);
+    return `<div class="all-grid">${T.map(([ic, n, d, a]) => `<button class="all-tile" data-all="${a}"><span class="all-ic">${ic}</span><b>${n}</b><span>${d}</span></button>`).join("")}</div>`;
+  }
+  body.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-all]");
+    if (!b) return;
+    const [name, arg] = b.dataset.all.split(":");
+    if (name === "tab") return tab(arg);
+    if (name === "finder") return startFinder();
+    if (name === "later") { tab("tonight"); setTimeout(() => $("later")?.scrollIntoView({ behavior: "smooth", block: "center" }), 350); return; }
+    toggle(false); act(name, arg);
+  });
+
   function tonightHTML() {
     const d = X.data.tonight;
     if (!d) return `<p class="dim">Working out tonight's passes…</p>`;
@@ -114,6 +148,7 @@ export function initExplore(K) {
     const sec = (title, list, note) => list.length ? `<h4>${title}</h4>${note ? `<p class="dim tiny">${note}</p>` : ""}${list.slice(0, 8).map(evRow).join("")}` : "";
     const st = stationEvents().filter((e) => e.eye);
     return `<p class="lead">${dark}</p>
+      ${laterHTML()}
       ${launchHTML()}
       ${st.length ? `<h4>Space stations &amp; Hubble</h4><p class="dim tiny">Brighter than any Starlink: a steady light gliding across the sky, no blinking. Next two days, when you could see them.</p>${st.slice(0, 6).map(evRow).join("")}` : ""}
       ${trains.length ? "" : `<p class="note">No fresh launch trains cross your dark sky in the next 24 hours. Those are the ones that look like a string of moving stars.</p>`}
@@ -122,6 +157,18 @@ export function initExplore(K) {
       ${sec("Satellite strings", strings)}
       ${sec("Best regular passes", d.faint, "Working Starlinks are faint (about magnitude 5 to 7): binoculars, or a very dark sky away from city lights.")}
       <p class="dim tiny">Tap a pass to draw its path on the dome. Times are when it's sunlit and at least 10° up. Worked out on the Mac from public orbit data; your location never leaves it.</p>`;
+  }
+  // the time slider: drag ahead up to 12 h and the dome shows the sky then (app.js setPreview)
+  function laterHTML() {
+    const m = S.previewMin || 0;
+    return `<div class="later"><div class="later-head"><b>Sky later</b><span id="later-time">${laterLabel(m)}</span></div>
+      <input type="range" id="later" min="0" max="720" step="5" value="${m}" aria-label="Show the sky up to 12 hours ahead">
+      <div class="later-key dim tiny"><span>now</span><span>+3 h</span><span>+6 h</span><span>+9 h</span><span>+12 h</span></div></div>`;
+  }
+  function laterLabel(m) {
+    if (!m) return "now";
+    const t = new Date((Date.now() / 1000 + m * 60) * 1000);
+    return `${t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · in ${m >= 60 ? `${Math.floor(m / 60)} h ` : ""}${m % 60 ? `${m % 60} min` : ""}`.trim();
   }
   function allEvents() { const d = X.data.tonight; return d && !d.pending ? [...d.events, ...d.faint, ...stationEvents()] : stationEvents(); }
   function stationEvents() {
@@ -146,17 +193,20 @@ export function initExplore(K) {
   function drawTonight() {
     const list = allEvents();
     const sel = list.find((e) => e.id === X.sel);
-    const show = sel ? [sel] : list.filter((e) => e.kind !== "faint").slice(0, 6);
-    for (const e of show) trackLine(e, sel ? 1 : 0.45);
+    // the three soonest, and only the next one gets a time tag: more just piles labels up near the horizon
+    const show = sel ? [sel] : list.filter((e) => e.kind !== "faint").slice(0, 3);
+    show.forEach((e, i) => trackLine(e, sel ? 1 : 0.45, sel || i === 0));
   }
-  function trackLine(e, strength) {
+  function trackLine(e, strength, tag = true) {
     const pts = (e.track && e.track.length > 1 ? e.track : [[e.start_az, 12], [e.max_az, e.max_el], [e.end_az, 12]]).map(([az, el]) => azel(az, el, R * 0.99));
     const curve = pts.length > 2 ? new THREE.CatmullRomCurve3(pts).getPoints(Math.max(16, pts.length * 4)) : pts;
     const col = e.kind === "train" && e.fresh ? 0xffe27a : e.kind === "low" ? 0xffc06a : e.kind === "station" ? 0xffffff : 0xd8e6ff;
     const g = new THREE.Group();
     g.add(fatLine(curve, { color: col, width: 2.2 * strength + 0.6, opacity: 0.35 + 0.6 * strength, dashed: true, dash: 2.4, gap: 1.4 }));
-    const head = makeLabel(`${clock(e.start)} ▸`, { color: "#1b1400", bg: `rgba(255,226,122,${0.5 + 0.45 * strength})`, px: 11, weight: 700, anchorY: -0.6 });
-    head.position.copy(curve[0]); g.add(head);
+    if (tag) {
+      const head = makeLabel(`${clock(e.start)} ▸`, { color: "#1b1400", bg: `rgba(255,226,122,${0.5 + 0.45 * strength})`, px: 11, weight: 700, anchorY: -0.6 });
+      head.position.copy(curve[0]); g.add(head);
+    }
     overlay.add(g);
   }
 
@@ -346,6 +396,7 @@ export function initExplore(K) {
 
   // ------------------------------------------------------------- ALERTS
   const ALERTS = [["offline", "Dish stops answering", "and when it's back"], ["train", "Launch train overhead", "20 min before a fresh train crosses your dark sky"],
+    ["bright", "Space station overhead", "10 min before the ISS, Tiangong or Hubble crosses your dark sky where you can see it"],
     ["skyline", "More sky blocked", "if trees or roof grow 3+ points in a week"], ["rain", "Rain fade (beta)", "off until it's been checked against real rain"]];
   function alertsHTML() {
     const d = X.data.alerts;
@@ -409,6 +460,7 @@ export function initExplore(K) {
       draw();
     }));
     $("ex-wall")?.addEventListener("change", (e) => { X.wall = e.target.checked; draw(); });
+    $("later")?.addEventListener("input", (e) => { const m = +e.target.value; $("later-time").textContent = laterLabel(m); act("later", m); });
     $("ex-replay")?.addEventListener("click", () => (X.replay ? stopReplay(false) : startReplay()));
     $("ex-poster")?.addEventListener("click", poster);
     if ($("ex-push")) native.postMessage({ type: "push-status" });          // is THIS iPhone the registered one?
@@ -544,6 +596,12 @@ export function initExplore(K) {
     });
   }
   setInterval(() => X.open && tick(), 1000);
+  // a pass you picked in Tonight: one tap on the iPhone as it rises (whether or not the panel is open)
+  setInterval(() => {
+    const e = X.sel && allEvents().find((x) => x.id === X.sel), now = Date.now() / 1000;
+    if (!e || X.tapped === e.id || e.start > now || e.start < now - 5) return;
+    X.tapped = e.id; window.__skyHaptic?.("pass");
+  }, 1000);
 
   // ------------------------------------------------------------- per frame (called by app.js before render)
   function frame(dt, nowMs) {
@@ -551,7 +609,8 @@ export function initExplore(K) {
     if (X.ar) arFrame(dt, nowMs);
   }
   return { frame, get ar() { return !!X.ar; }, get exploring() { return X.open; }, close: () => toggle(false), toggle: () => toggle(!X.open),
-    open: (name) => { if (!X.open) { X.tab = name || X.tab; toggle(true); } else tab(name || X.tab); } };
+    open: (name) => { if (!X.open) { X.tab = name || X.tab; toggle(true); } else tab(name || X.tab); },
+    syncLater: () => { const r = $("later"); if (r) { r.value = 0; $("later-time").textContent = laterLabel(0); } } };
 }
 
 // ------------------------------------------------------------- sky positions (low precision, ~0.5°)

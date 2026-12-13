@@ -11,6 +11,9 @@ struct ContentView: View {
         ZStack(alignment: .topTrailing) {
             if native.arActive {
                 CameraPreview(feed: native.camera).ignoresSafeArea()
+                if native.red {          // night vision: keep only red light (multiply), and dim it
+                    Color(red: 0.75, green: 0, blue: 0).blendMode(.multiply).ignoresSafeArea().allowsHitTesting(false)
+                }
             } else {
                 Color("Night").ignoresSafeArea()
             }

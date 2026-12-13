@@ -6,6 +6,8 @@ Rules (each can be switched off on the page):
            and once more when it is back. A restart while it's down does not page again.
   train    a fresh launch train (launched in the last ~3 weeks) will cross your dark sky, rising to
            25°+, starting in the next 20 min. "May be visible": fresh orbits can be minutes off.
+  bright   the ISS, Tiangong or Hubble will cross your dark sky, sunlit (so you can see it with the eye),
+           rising to 20°+, starting in the next 10 min.
   skyline  blocked sky grew 3+ points in a week, over cells mapped on both days (new growth on a tree,
            a new roof line). Daytime only.
   rain     BETA, off by default: signal fade >= 10% held for 10 min with a learned clear-sky baseline.
@@ -23,13 +25,16 @@ from .config import DATA
 
 STATE_FILE = DATA / "alerts_state.json"
 LOG_FILE = DATA / "alerts_log.jsonl"
-DEFAULT_PREFS = {"offline": True, "train": True, "skyline": True, "rain": False}
+DEFAULT_PREFS = {"offline": True, "train": True, "bright": True, "skyline": True, "rain": False}
 DAILY_CAP = 8
 OFFLINE_AFTER_S = 300
 BACK_AFTER_S = 120
 STARTUP_GRACE_S = 600
 TRAIN_LEAD_S = 20 * 60
 TRAIN_MIN_EL = 25.0
+BRIGHT_LEAD_S = 10 * 60
+BRIGHT_MIN_EL = 20.0
+PLAIN = {"ISS": "The space station", "Tiangong": "China's space station", "Hubble": "Hubble"}
 RAIN_FADE = 0.10
 RAIN_HOLD_S = 600
 RAIN_COOLDOWN_S = 3 * 3600
@@ -101,7 +106,8 @@ class Alerts:
         return row
 
     # ---- rules ---------------------------------------------------------------------------
-    def check(self, *, last_ok: float, tonight: dict | None, growth: dict | None, storm: dict | None) -> list[dict]:
+    def check(self, *, last_ok: float, tonight: dict | None, growth: dict | None, storm: dict | None,
+              stations: list[dict] | None = None) -> list[dict]:
         """Called about once a minute from the server (in a thread: pushes block)."""
         now = time.time()
         if now - self.last_check > 300:          # the Mac slept or the loop stalled: treat it as a fresh start
@@ -145,6 +151,22 @@ class Alerts:
                                        f"rising to {round(e['max_el'])}°. May be visible to the eye; times can be a few minutes off.",
                                        expires=e["end"]))
 
+        # a station or Hubble you can see with the eye, starting soon
+        if p["bright"] and stations:
+            seen = self.state.setdefault("brights", [])           # [norad_id, start] already announced
+            for e in stations:
+                if not (e.get("eye") and e["max_el"] >= BRIGHT_MIN_EL and 0 < e["start"] - now <= BRIGHT_LEAD_S):
+                    continue
+                if any(n == e["norad_id"] and abs(s - e["start"]) < 1200 for n, s in seen):
+                    continue                                       # same pass, predicted again a few seconds off
+                seen.append([e["norad_id"], e["start"]])
+                del seen[:-50]
+                mins = max(1, round((e["start"] - now) / 60))
+                who = PLAIN.get(e["name"], e["name"])
+                fired.append(self.fire("bright", f"bright-{e['norad_id']}-{int(e['start'])}", f"{e['name']} overhead in {mins} min",
+                                       f"{who} rises in the {_dir(e['from'])} around {_hm(e['start'])}, up to {round(e['max_el'])}°, "
+                                       f"and sets in the {_dir(e['to'])}. A steady light, no blinking.", expires=e["end"]))
+
         # blocked sky growing week over week (daytime only)
         hour = datetime.now().hour
         if p["skyline"] and growth and growth["growth"] >= 3 and 9 <= hour < 21:
@@ -164,6 +186,11 @@ class Alerts:
                 fired.append(self.fire("rain", f"rain-{int(now // 600)}", "Rain fade over your dish (beta)",
                                        f"Signal has been {round(storm['max_fade'] * 100)}% below clear sky for 10 minutes."))
         return [f for f in fired if f]
+
+
+def _dir(c: str) -> str:
+    return {"N": "north", "NE": "north-east", "E": "east", "SE": "south-east", "S": "south",
+            "SW": "south-west", "W": "west", "NW": "north-west"}.get(c, c)
 
 
 def _trim(path, keep: int) -> None:

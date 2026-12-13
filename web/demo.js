@@ -84,6 +84,32 @@ if (ON) {
   });
   const geoFar = (az, el) => { const v = enuOf(az, el); let best = -1; for (const g of geo) best = Math.max(best, v[0] * g[0] + v[1] * g[1] + v[2] * g[2]); return Math.acos(Math.min(1, best)) * R2D > 15; };
 
+  // The time slider: the sky at time t, like /api/sky_at (Sun from the almanac formula, Earth's shadow as a cylinder).
+  function sunEcef(t) {
+    const n = t / 86400 + 2440587.5 - 2451545, L = ((280.460 + 0.9856474 * n) % 360) * D2R, g = ((357.528 + 0.9856003 * n) % 360) * D2R;
+    const lam = L + 1.915 * D2R * Math.sin(g) + 0.020 * D2R * Math.sin(2 * g), eps = (23.439 - 0.0000004 * n) * D2R;
+    const xi = Math.cos(lam), yi = Math.cos(eps) * Math.sin(lam), z = Math.sin(eps) * Math.sin(lam), G = gmst(t);
+    return [Math.cos(G) * xi + Math.sin(G) * yi, -Math.sin(G) * xi + Math.cos(G) * yi, z];
+  }
+  function skyAt(t) {
+    const a = positions(t), b = positions(t + 20), sun = sunEcef(t), up = enuM[2];
+    const sunEl = Math.asin(sun[0] * up[0] + sun[1] * up[1] + sun[2] * up[2]) * R2D;
+    const sats = [];
+    for (let k = 0; k < a.length; k++) {
+      const p = a[k];
+      if (p.el < 10) continue;                     // what the dome shows
+      const d = p.x * sun[0] + p.y * sun[1] + p.z * sun[2];
+      const perp = Math.hypot(p.x - d * sun[0], p.y - d * sun[1], p.z - d * sun[2]);
+      sats.push([E.ids[p.i], E.names[p.i], +p.az.toFixed(2), +p.el.toFixed(2), +b[k].az.toFixed(2), +b[k].el.toFixed(2), d > 0 || perp > 6421]);
+    }
+    const others = [];
+    if (EO) {
+      const g = gmst(t), cg = Math.cos(g), sg = Math.sin(g);
+      for (let i = 0; i < EO.ids.length; i++) { const q = posOf(i, t, cg, sg, EO); if (q.el >= 10) others.push([EO.ids[i], EO.names[i], +q.az.toFixed(2), +q.el.toFixed(2), EO.group[i], EO.label[i] || null]); }
+    }
+    return { t, sun_el: +sunEl.toFixed(1), dark: sunEl < -6, sats, others };
+  }
+
   // ---------------------------------------------------------------- the made-up dish
   function pickSatellite(pos) {
     if (Math.random() < 0.08) return null;              // sometimes no satellite clearly matches
@@ -164,7 +190,37 @@ if (ON) {
         }
       }
     }
+    f.planes = demoPlanes(t); f.planes_rx = { state: "ok", count: f.planes.length, heard: f.planes.length + 3, demo: true };
     return f;
+  }
+
+  // ---------------------------------------------------------------- airplanes (what a USB ADS-B receiver would hear)
+  // Made-up flights on straight lines through a 360 km box around the park; same fields as backend/planes.py.
+  const DEMO_PLANES = [   // hex, callsign, kind, category, feet, knots, track, along-track start km, cross-track km, source
+    ["a4c21e", "DAL1342", "plane", "A3", 36000, 470, 45, -60, 12], ["a7f3b0", "SWA2207", "plane", "A3", 33000, 440, 220, 30, -25],
+    ["a1d9e4", "AAL918", "plane", "A4", 39000, 480, 300, -120, 40], ["a52c77", "JBU611", "plane", "A3", 35000, 455, 160, 90, 8],
+    ["aa31f0", "UPS2915", "plane", "A5", 31000, 430, 10, -150, -55], ["a6b812", "N512SP", "plane", "A1", 6500, 140, 80, -20, 6],
+    ["a2e7c3", "N88KA", "plane", "A1", 4500, 120, 250, 15, -14], ["a9c0d5", "FDX1408", "plane", "A5", 37000, 470, 120, 140, 70],
+    ["ae1f3c", "RCH871", "mil", "A5", 28000, 410, 200, -80, 30], ["ae4b21", "PAT12", "mil", "A7", 1800, 110, 330, 5, 9],
+    ["~1c4f9a", "", "anon", "A1", 3500, 115, 15, -10, -7, "tisb"], ["a3f7e1", "", "anon", "A2", 41000, 430, 95, 60, -35],
+    ["a0b4a9", "N911LF", "plane", "A7", 1200, 120, 140, -4, 3], ["ab17c2", "UAL1729", "plane", "A3", 34000, 460, 340, 110, -80],
+    ["a8e2f6", "NKS402", "plane", "A3", 32000, 450, 70, -170, 95], ["a33d19", "SKW5530", "plane", "A2", 26000, 400, 250, 45, 50],
+  ];
+  function planeAt(P, t) {
+    const [, , , , ft, kt, trk, s0, c] = P, a = trk * Math.PI / 180;
+    const s = ((s0 + 180 + kt * 0.514444 * t / 1000) % 360 + 360) % 360 - 180;
+    const e = s * Math.sin(a) + c * Math.cos(a), n = s * Math.cos(a) - c * Math.sin(a), d = Math.hypot(e, n);
+    const u = ft * 0.0003048 - d * d / (2 * 6371);
+    return { s, az: (Math.atan2(e, n) * 180 / Math.PI + 360) % 360, el: Math.atan2(u, d) * 180 / Math.PI, km: Math.hypot(d, u) };
+  }
+  function demoPlanes(t) {
+    const out = [];
+    for (const P of DEMO_PLANES) {
+      const q = planeAt(P, t), q2 = planeAt(P, t + 15);
+      if (q.el < -0.5 || Math.abs(q.s) > 172) continue;
+      out.push([P[0], P[1], +q.az.toFixed(2), +q.el.toFixed(2), +q2.az.toFixed(2), +q2.el.toFixed(2), +q.km.toFixed(1), P[4], P[5], P[2], P[3], P[9] || "adsb", "", P[6], 0]);
+    }
+    return out.sort((a, b) => a[6] - b[6]);
   }
 
   // ---------------------------------------------------------------- server answers
@@ -197,7 +253,8 @@ if (ON) {
         return { ...t, computed_at: t.computed_at + dx, from: t.from + dx, twilight: tw, now: n,
           events: t.events.map(mv).filter((e) => e.end >= n), faint: t.faint.map(mv).filter((e) => e.end >= n) };
       }
-      case "/api/alerts": return { ...data.alerts, log: data.alerts.log.map((r) => ({ ...r, t: r.t + x })).concat(localLog).sort((a, b) => b.t - a.t).slice(0, 30) };   // newest first, like the server
+      case "/api/sky_at": return skyAt(Math.min(Math.max(+url.searchParams.get("t") || 0, now()), now() + 12 * 3600));
+      case "/api/alerts": data.alerts.prefs.bright ??= true; return { ...data.alerts, log: data.alerts.log.map((r) => ({ ...r, t: r.t + x })).concat(localLog).sort((a, b) => b.t - a.t).slice(0, 30) };   // newest first, like the server
       case "/api/alerts/prefs":
         if (method === "POST") Object.assign(data.alerts.prefs, JSON.parse(opt.body || "{}"));
         return { prefs: data.alerts.prefs };

@@ -139,6 +139,25 @@ plane and ground track are drawn. **+ Others** adds Amazon Kuiper, OneWeb, the s
 (`backend/others.py`; each CelesTrak group fetched at most every 12 h). The world map is Natural Earth via
 world-atlas (`web/vendor/countries-110m.json`, ISC). The SATCAT (launch and decay dates) is fetched at most daily.
 
+## Airplanes (USB ADS-B receiver)
+
+`backend/planes.py` reads the `aircraft.json` an ADS-B decoder writes and puts every plane with a position on
+the dome (green: airliners and private planes, red: military, purple: anonymous). Nothing is looked up online.
+
+1. Hardware: an RTL-SDR dongle for 1090 MHz (the FlightAware Pro Stick Plus has the 1090 MHz filter built in)
+   and a 1090 MHz antenna, as high as you can put it (a window helps, outside is best).
+2. Decoder: `brew install readsb`, then run it writing JSON into this project:
+   `readsb --device-type rtlsdr --gain auto --write-json data/adsb --write-json-every 1 --quiet`
+   (make it a login agent like `com.otniel.starlink-sky` once it works).
+3. That's it: the server looks in `data/adsb/aircraft.json`, then `http://127.0.0.1:8080/data/aircraft.json`
+   (dump1090's web server). Set `PLANES_SOURCE` in `.env` for anything else. Settings → Layers shows what it hears.
+
+Kinds come from the transponder itself: military = readsb's flag or a US military ICAO address (AE0000-AFFFFF);
+anonymous = no ICAO address of its own (`~` hex: TIS-B/ADS-R relays) or readsb's privacy flags (PIA, LADD).
+Planes with the transponder off, and many ultralights and drones, send nothing: no receiver can see them.
+Small private planes in the US often use 978 MHz (UAT) instead: a second dongle on 978 plus a UAT decoder
+merged into readsb catches those.
+
 ## iPhone widget and Live Activity (app 1.1)
 
 A Home Screen widget (small, medium) and a Lock Screen widget show satellites overhead, the dish's state,

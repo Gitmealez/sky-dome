@@ -428,7 +428,7 @@ export function initGlobe(K) {
     const tilt = dir.clone().add(new THREE.Vector3(0, -0.35, 0)).normalize();       // look a little north over you
     cam.position.copy(dir).multiplyScalar(1.12); ctl.target.set(0, 0, 0); cam.up.set(0, 1, 0);
     flyTo(tilt, fitDistance(), 2200);
-    renderUI(); fit(); G.loadP = load();
+    renderUI(); fit(); if (!G.loading) G.loadP = load();
   }
   function close() {
     if (!G.on) return;
@@ -518,6 +518,8 @@ export function initGlobe(K) {
   }
   function resize() { if (G.on) { fit(); placeCard(); } sizePoints(); }
   async function ready() { open(); await G.loadP; return !!G.E; }
+  // every Starlink's id and name, for Find, without opening the Earth view
+  async function catalog() { if (!G.E) { if (!G.loading) G.loadP = load(); await G.loadP; } return G.E; }
   function setMode(mode, filter) { G.mode = mode || "shell"; G.filter = filter || null; select(null); if (G.E) { recolor(); renderUI(); } else ready().then(() => { G.mode = mode || "shell"; G.filter = filter || null; recolor(); renderUI(); }); }
   async function focus(id) {
     if (!(await ready())) return;
@@ -540,5 +542,5 @@ export function initGlobe(K) {
     if (c.lengthSq() > 1e-6) setTimeout(() => flyTo(c), G.anim ? 2300 : 0);
   }
   function setSpeed(x) { G.speed = x; if (x === 1) G.t = now(); renderUI(); }
-  return { open, close, frame, resize, setMode, focus, focusLaunch, setSpeed, get on() { return G.on; }, debug: G };
+  return { open, close, frame, resize, setMode, focus, focusLaunch, setSpeed, catalog, get on() { return G.on; }, debug: G };
 }

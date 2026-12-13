@@ -7,6 +7,7 @@ import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { initExplore } from "./explore.js";
 import { initGlobe } from "./globe.js";
 import { initGame } from "./game.js";
+import { initFind } from "./find.js";
 import { PLACES, bearingKm, floorFrac, groundName, labelPriority } from "./places.js";
 
 // ---------------------------------------------------------------- constants
@@ -17,7 +18,7 @@ const TRAIL_TAU = 6;           // s, sweep sparkle decay
 const STORM_WINDOW = 1800;     // s of fade samples shown
 const DISH_TOP = new THREE.Vector3(0, 5.4, 0);
 const BEAM_FROM = DISH_TOP.clone();     // Sky Finder moves it below the camera
-let GLOBE = null, GAME = null;                       // Earth view (globe.js)
+let GLOBE = null, GAME = null, FIND = null;                       // Earth view (globe.js)
 let EX = null;                          // Explore panel + Sky Finder (explore.js)
 const COL = {
   cyan: new THREE.Color("#3ee6ff"), amber: new THREE.Color("#ffb547"),
@@ -35,7 +36,7 @@ const S = {
   handoffs: [], sq: [],       // sq: [t, signal_quality] for a 10 s median
   live: true, playhead: 0, playing: false, speed: 1,
   hover: null, pinned: null, skymap: [], lastLock: null,
-  layers: { geo: true, obs: true, cov: false, labels: true, spin: true, places: true, others: true },
+  layers: { geo: true, obs: true, cov: false, labels: true, spin: true, places: true, others: true, planes: true },
 };
 const nowServer = () => Date.now() / 1000 + (S.clockOffset ?? 0);
 const tView = () => (S.live ? nowServer() : S.playhead);
@@ -401,12 +402,23 @@ let lastInteract = performance.now();
 // Pull back on portrait phones, short landscape screens, and when the story card takes part of a wide screen.
 const camScale = () => {
   const h = Math.max(1, innerHeight), free = viewFree > 0 ? viewFree : innerWidth;
-  const fit = free < innerWidth - 1 ? h / free : 0.85 / Math.min(1, camera.aspect);   // keep the whole compass rim in view
+  const fit = free < innerWidth - 1 ? h / free : 0.95 / Math.min(1, camera.aspect);   // keep the whole compass rim in view
   return Math.max(1, fit, 480 / h);
 };
 let camFit = 0;                     // camScale when the camera distance was last fitted
+const CAM_NAMES = { orbit: "3D", zenith: "Overhead", horizon: "Horizon" };
+function markCam(name) {
+  document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === name));
+  if (CAM_NAMES[name]) $("cam-name").textContent = CAM_NAMES[name];
+  $("cam-btn").classList.toggle("on", name !== "earth");
+  camMenu(false);
+}
+function camMenu(open) {
+  $("cams").classList.toggle("hidden", !open);
+  $("cam-btn").setAttribute("aria-expanded", String(open));
+}
 function setCam(name) {
-  document.querySelectorAll("#cams [data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === name));
+  markCam(name);
   if (name === "earth") {
     if (EX?.exploring) EX.close();
     S.pinned = null; tip.classList.add("hidden");
@@ -418,7 +430,7 @@ function setCam(name) {
   camName = name;
   camAnim = { t0: performance.now(), from: camera.position.clone(), fromT: controls.target.clone(),
     to: c.pos.clone().multiplyScalar(camScale()), toT: c.target };
-  document.querySelectorAll("#cams [data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === name));
+  savePrefs({ cam: name });
 }
 function stepCam() {
   if (!camAnim) return;
@@ -432,6 +444,7 @@ function stepCam() {
 // ---------------------------------------------------------------- views
 function setView(v) {
   S.view = v;
+  savePrefs({ view: v });
   document.querySelectorAll("#views [data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   $("timeline").classList.toggle("hidden", v === "sky");
   if (v === "sky" && !S.live) goLive();
@@ -469,6 +482,8 @@ function onFrame(f) {
   const off = f.t - Date.now() / 1000;
   S.clockOffset = S.clockOffset == null || Math.abs(off - S.clockOffset) > 2 ? off : S.clockOffset + (off - S.clockOffset) * 0.1;
   S.frame = f; S.dishError = null;
+  // the dish moved to a new satellite (compare with the last one it had: it often passes through "no lock" between)
+  if (f.lock) { if (S.lastLock != null && f.lock.norad_id !== S.lastLock && !S.preview) haptic("switch"); S.lastLock = f.lock.norad_id; }
   S.ticks.push([f.t, f.dish.signal_quality, f.beam?.az ?? null, f.beam?.el ?? null,
     f.storm.sample?.fade ?? null, f.storm.sample?.norm_fade ?? null, f.lock?.norad_id ?? null, f.lock?.err_deg ?? null]);
   for (const e of f.new_events) S.events.push(e);
@@ -480,7 +495,9 @@ function onFrame(f) {
   if (f.lock) S.lastLock = { name: f.lock.name, t: f.t };
   S.handoffs = f.handoffs || S.handoffs;
   if (f.sats) updateSats(f.sats, f.sats_t || f.t);
-  if (f.others) updateOthers(f.others);
+  if (f.others && !S.preview) updateOthers(f.others);
+  updatePlanes(f.planes, f.t);
+  planesNote();
   S.cells = f.cells;
   updateHud(f);
 }
@@ -563,7 +580,8 @@ function renderDynamic(dt, nowMs) {
   satList.length = 0;
   const sw = wBegin(G.sats), tl = wBegin(G.tails);
   const ease = 1 - Math.exp(-dt / 0.35), now = nowServer(), lockId = fresh && S.live ? f.lock?.norad_id : null;
-  for (const [id, o] of S.sats) {
+  if (S.preview) drawPreview(sw, tl, nowMs);
+  else for (const [id, o] of S.sats) {
     let a = Math.min(1, (nowMs - o.born) / 1500);
     if (o.gone) { const g = 1 - (nowMs - o.gone) / 1200; if (g <= 0) { S.sats.delete(id); continue; } a = Math.min(a, g); }
     o.tmp.copy(o.p).addScaledVector(o.vel, Math.min(3, now - o.t));
@@ -583,7 +601,8 @@ function renderDynamic(dt, nowMs) {
 
   // beam: from the dish to the satellite it is tracking (only when we actually know it)
   let target = null, fade = 0;
-  if (S.live) {
+  if (S.preview) { /* the sky later: nobody knows which satellite the dish will pick */ }
+  else if (S.live) {
     if (fresh && f.lock) {
       const o = S.sats.get(f.lock.norad_id);
       target = o && !o.gone ? o.disp : azelTo(V1, f.lock.az, f.lock.el);
@@ -620,7 +639,7 @@ function renderDynamic(dt, nowMs) {
     }
     wEnd(G.pulses);
   }
-  const showLabel = vis && BEAM.alpha > 0.3 && S.live && fresh && !!f.lock && S.layers.labels;
+  const showLabel = vis && BEAM.alpha > 0.3 && S.live && !S.preview && fresh && !!f.lock && S.layers.labels;
   G.lockLabel.visible = showLabel;
   if (showLabel) { setLabel(G.lockLabel, f.lock.name); G.lockLabel.position.copy(BEAM.tip); G.lockLabel.material.opacity = Math.min(1, BEAM.alpha * 1.4); }
 
@@ -703,19 +722,19 @@ function updateHud(f) {
 
   // details (the engineer's view)
   set("t-lock", L ? L.name : "none right now", L ? "cyan" : "");
-  set("t-err", L ? `${L.err_deg.toFixed(2)}° off · next best ${L.runner_up_deg?.toFixed(0) ?? "—"}° · ${L.az.toFixed(0)}/${L.el.toFixed(0)} · ${L.range_km.toFixed(0)} km` : "—",
+  set("t-err", L ? `${L.err_deg.toFixed(1)}° off (next best ${L.runner_up_deg?.toFixed(0) ?? "—"}°) · ${L.range_km.toFixed(0)} km away, ${L.el.toFixed(0)}° up` : "—",
       L ? (L.err_deg < 2 ? "cyan" : L.err_deg < 4 ? "amber" : "crimson") : "");
   set("t-sq", d.signal_quality != null ? `${(d.signal_quality * 100).toFixed(0)}% now · ${sq != null ? (sq * 100).toFixed(0) : "—"}% 10 s median` : "—");
   set("t-gps", `${d.gps_sats ?? "—"} sats${d.gps_valid ? "" : " (invalid)"}`);
-  set("t-dish", d.az != null ? `faces ${d.az.toFixed(1)}° az, ${d.el.toFixed(1)}° el · tilt ${d.tilt?.toFixed(1)}°` : "—");
+  set("t-dish", d.az != null ? `faces ${compass(d.az)} (${d.az.toFixed(0)}°), tilted ${d.el.toFixed(0)}° up` : "—");
   const h = f.handoffs?.length ? f.handoffs[f.handoffs.length - 1] : null;
-  set("t-hand", `15 s slots${h ? ` · last switch seen ${fmtAgo(f.t - h.t)} ago` : ""}`);
+  set("t-hand", `every 15 s${h ? ` · last one seen ${fmtAgo(f.t - h.t)} ago` : ""}`);
   const smp = f.storm.sample;
   const nowTxt = !smp ? "" : smp.norm_fade != null ? ` · now ${(smp.norm_fade * 100).toFixed(1)}%` : smp.src === "learning" ? " · learning" : " · beam blocked";
   set("t-fade", `${(mf * 100).toFixed(1)}% (10 min)${nowTxt}`, mf > 0.15 ? "crimson" : mf > 0.05 ? "amber" : "");
-  set("t-base", `${base.mode} · ref ${(base.global * 100).toFixed(0)}% · ${base.clear_samples} clear · ${base.obstructed_skips} blocked`,
+  set("t-base", `${base.mode === "manual" ? "set by you" : base.mode} · ${(base.global * 100).toFixed(0)}% from ${base.clear_samples.toLocaleString()} clear readings`,
       base.mode === "manual" ? "cyan" : "");
-  set("t-sats", `${f.map.observed} cells mapped${S.blockedPct != null ? ` · ${S.blockedPct}% blocked` : ""} · ${f.map.frame}`);
+  set("t-sats", `${f.map.observed.toLocaleString()} spots${S.blockedPct != null ? ` · ${S.blockedPct}% blocked` : ""}`);
   const ol = $("handoffs");
   ol.replaceChildren(...[...(f.handoffs || [])].reverse().slice(0, 6).map((x) => {
     const li = document.createElement("li");
@@ -766,6 +785,50 @@ function updateStory(nowMs) {
 // Amazon Kuiper and OneWeb as small coloured dots; the ISS, Tiangong and Hubble labelled.
 const OTHER_COL = { kuiper: new THREE.Color("#ff9f43"), oneweb: new THREE.Color("#ff6fa0"), stations: new THREE.Color("#ffffff"), hubble: new THREE.Color("#d9ccff") };
 const OTHERS = new Map();
+// ---------------------------------------------------------------- the sky later (time slider in Tonight)
+// Predicted positions from the Mac (/api/sky_at). The dome shows them instead of the live ones; the beam hides,
+// since nobody knows which satellite the dish will pick.
+let previewTimer = 0, previewSeq = 0;
+function setPreview(min) {
+  S.previewMin = min;
+  clearTimeout(previewTimer);
+  if (!min) { S.preview = null; previewSeq++; laterChip(); return; }
+  previewTimer = setTimeout(async () => {
+    const seq = ++previewSeq;
+    try {
+      const d = await (await fetch(`/api/sky_at?t=${Math.round(nowServer() + min * 60)}`, { cache: "no-store" })).json();
+      if (seq !== previewSeq || !S.previewMin) return;
+      const born = S.preview ? 0 : performance.now();
+      S.preview = { t: d.t, dark: d.dark, born, sats: d.sats.map(([id, name, az, el, az2, el2, lit]) => {
+        const p = azel(az, el);
+        return { id, name, p, dir: azel(az2, el2).sub(p), lit };
+      }) };
+      updateOthers((d.others || []).map(([norad_id, name, az, el, group, label]) => ({ norad_id, name, label, az, el, group })));
+      laterChip();
+    } catch (e) { console.warn("sky_at", e); }
+  }, S.preview ? 120 : 0);
+}
+function drawPreview(sw, tl, nowMs) {
+  const P = S.preview, a = P.born ? Math.min(1, (nowMs - P.born) / 600) : 1;
+  for (const s of P.sats) {
+    const b = (s.lit && P.dark ? 1.0 : 0.5) * a;      // sunlit over a dark sky: the ones you could actually see
+    if (s.lit && P.dark) wPush(sw, s.p.x, s.p.y, s.p.z, b * 1.15, b, b * 0.6);
+    else wPush(sw, s.p.x, s.p.y, s.p.z, b, b, b * 1.05);
+    for (let j = 1; j <= 6; j++) {
+      const m = 0.3 * Math.pow(0.72, j) * a;
+      wPush(tl, s.p.x - s.dir.x * j * 0.06, s.p.y - s.dir.y * j * 0.06, s.p.z - s.dir.z * j * 0.06, m * 0.8, m * 0.95, m);
+    }
+  }
+}
+function laterChip() {
+  const c = $("later-chip");
+  if (!S.preview) { c.classList.add("hidden"); return; }
+  const t = new Date(S.preview.t * 1000), lit = S.preview.sats.filter((s) => s.lit).length;
+  c.innerHTML = `<b>${t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</b> · ${S.preview.dark ? `dark sky, ${lit} in sunlight` : "daylight"} <span class="lc-x">Back to now ✕</span>`;
+  c.classList.remove("hidden");
+}
+$("later-chip").addEventListener("click", () => { setPreview(0); EX.syncLater?.(); });
+
 function updateOthers(list) {
   const seen = new Set();
   for (const s of list) {
@@ -795,6 +858,109 @@ function renderOthers(dt) {
   }
   wEnd(G.others);
 }
+// ---------------------------------------------------------------- airplanes (a USB ADS-B receiver on the Mac)
+// Each frame lists the planes it hears: where they are and where they'll be in 15 s, so they glide between frames.
+const PLANE_COL = { plane: new THREE.Color("#8dffb0"), mil: new THREE.Color("#ff6a5c"), anon: new THREE.Color("#c9a2ff") };
+const PLANE_LABEL = { plane: ["#06210f", "rgba(141,255,176,0.92)"], mil: ["#2a0603", "rgba(255,120,104,0.94)"], anon: ["#1a0b33", "rgba(201,162,255,0.94)"] };
+const PF = ["hex", "call", "az", "el", "az2", "el2", "dist_km", "alt_ft", "gs_kt", "kind", "cat", "src", "squawk", "track", "vrate_fpm"];
+const PLANE_LEAD = 15;
+const PLANES = new Map();
+const V3b = new THREE.Vector3();
+function updatePlanes(list, t) {
+  const seen = new Set();
+  for (const row of list || []) {
+    const a = {}; PF.forEach((k, i) => { a[k] = row[i]; });
+    seen.add(a.hex);
+    const p0 = azel(a.az, a.el), p2 = azel(a.az2, a.el2);
+    let o = PLANES.get(a.hex);
+    if (!o) { o = { disp: p0.clone(), phase: (parseInt(a.hex.replace(/\W/g, ""), 16) || 7) % 1300 }; PLANES.set(a.hex, o); }
+    Object.assign(o, a, { p0, p2, t });
+  }
+  for (const [hex, o] of PLANES) if (!seen.has(hex)) dropPlane(hex, o);
+}
+function dropPlane(hex, o) {
+  if (o.sprite) { scene.remove(o.sprite); LABELS.splice(LABELS.indexOf(o.sprite), 1); o.sprite.material.map?.dispose(); o.sprite.material.dispose(); }
+  PLANES.delete(hex);
+  if (S.pinnedPlane === hex) { S.pinnedPlane = null; tip.classList.add("hidden"); }
+}
+const planeName = (o) => o.call || (o.kind === "anon" ? "Anonymous" : o.hex.toUpperCase());
+let planeLabelAt = 0;
+function renderPlanes(dt, nowMs) {
+  if (!G.planes) { G.planes = pointsLayer(500, 2.7, 1); G.planeTrails = linesLayer(1500); scene.add(G.planes, G.planeTrails); }
+  const on = S.layers.planes && S.view !== "storm" && S.live && !S.preview;
+  G.planes.visible = G.planeTrails.visible = on;
+  const w = wBegin(G.planes), tl = wBegin(G.planeTrails), k = 1 - Math.exp(-dt / 0.6), tnow = nowServer();
+  for (const o of PLANES.values()) {
+    const f = Math.max(0, Math.min(1.5, (tnow - o.t) / PLANE_LEAD));
+    V3b.copy(o.p2).sub(o.p0).multiplyScalar(f).add(o.p0).setLength(R);
+    o.disp.lerp(V3b, k);
+    const c = PLANE_COL[o.kind] || PLANE_COL.plane, pin = S.pinnedPlane === o.hex;
+    const strobe = (nowMs + o.phase) % 1300 < 90 ? 1.9 : 1, b = (pin ? 1.7 : 1.05) * strobe;
+    wPush(w, o.disp.x, o.disp.y, o.disp.z, Math.min(1, c.r * b), Math.min(1, c.g * b), Math.min(1, c.b * b));
+    // a short fading wake behind it, along its track
+    V3b.copy(o.p2).sub(o.p0).multiplyScalar(0.35);
+    for (let j = 0; j < 3; j++) {
+      const m = 0.55 * Math.pow(0.55, j);
+      wPush(tl, o.disp.x - V3b.x * j, o.disp.y - V3b.y * j, o.disp.z - V3b.z * j, c.r * m, c.g * m, c.b * m);
+      wPush(tl, o.disp.x - V3b.x * (j + 1), o.disp.y - V3b.y * (j + 1), o.disp.z - V3b.z * (j + 1), c.r * m * 0.5, c.g * m * 0.5, c.b * m * 0.5);
+    }
+    if (o.sprite) o.sprite.position.copy(o.disp);
+  }
+  wEnd(G.planes); wEnd(G.planeTrails);
+  if (nowMs - planeLabelAt < 500) return;          // name the 6 highest (and the one you tapped)
+  planeLabelAt = nowMs;
+  const top = new Set(on && S.layers.labels ? [...PLANES.values()].filter((o) => o.el >= 4).sort((a, b) => b.el - a.el).slice(0, 6).map((o) => o.hex) : []);
+  if (S.pinnedPlane && on) top.add(S.pinnedPlane);
+  for (const o of PLANES.values()) {
+    if (top.has(o.hex) && !o.sprite) {
+      const [fg, bg] = PLANE_LABEL[o.kind] || PLANE_LABEL.plane;
+      o.sprite = makeLabel(`✈ ${planeName(o)}`, { color: fg, bg, px: 10, weight: 700, anchorY: -0.6 });
+      o.sprite.position.copy(o.disp); scene.add(o.sprite);
+    }
+    if (o.sprite) o.sprite.visible = top.has(o.hex);
+  }
+  // overlapping names: the tapped one wins, then the highest
+  declutter([...PLANES.values()].filter((o) => o.sprite?.visible).sort((a, b) => (b.hex === S.pinnedPlane) - (a.hex === S.pinnedPlane) || b.el - a.el).map((o) => ({ sp: o.sprite })));
+}
+function pickPlane(ev) {
+  if (!G.planes?.visible) return null;
+  const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  let best = null, bd = pickRadius(ev);
+  for (const o of PLANES.values()) {
+    V3.copy(o.disp).project(camera);
+    if (V3.z > 1) continue;
+    const d = Math.hypot((V3.x + 1) / 2 * r.width - x, (1 - V3.y) / 2 * r.height - y);
+    if (d < bd) { bd = d; best = o.hex; }
+  }
+  pickDist = bd;
+  return best;
+}
+const SQUAWK = { 7700: "EMERGENCY (squawking 7700)", 7600: "lost radio (squawking 7600)", 7500: "hijack code (squawking 7500)" };
+function planeHTML(o) {
+  const tags = [o.kind === "mil" && "MILITARY", o.kind === "anon" && "ANONYMOUS", o.cat === "A7" && "HELICOPTER", o.cat === "B6" && "DRONE"].filter(Boolean);
+  const climb = o.vrate_fpm > 300 ? " ↑ climbing" : o.vrate_fpm < -300 ? " ↓ descending" : "";
+  const src = { mlat: "Position worked out from receiver timing (it doesn't send one itself).", tisb: "Position relayed from FAA radar: often a plane without ADS-B.",
+    uat: "Heard on 978 MHz, the small-plane band." }[o.src];
+  const why = o.kind === "anon" ? "It hides its identity (privacy address or no ICAO address), so flight-tracking sites can't name it." :
+    o.kind === "mil" ? "A military transponder address." : "";
+  return `<b>✈ ${esc(planeName(o))}</b>${tags.map((t) => ` <span class="tag ptag p-${o.kind}">${t}</span>`).join("")}<br>` +
+    `${o.alt_ft.toLocaleString()} ft up${climb} · ${o.dist_km < 10 ? o.dist_km.toFixed(1) : Math.round(o.dist_km)} km away, toward the ${compass(o.az)}<br>` +
+    (o.gs_kt ? `${o.gs_kt} knots${o.track != null ? `, heading ${compass(o.track)}` : ""}<br>` : "") +
+    (SQUAWK[o.squawk] ? `<span class="tag p-mil">${SQUAWK[o.squawk]}</span><br>` : "") +
+    (why ? `<span class="below">${why}</span><br>` : "") + (src ? `<span class="dim">${src}</span>` : "");
+}
+function showPlaneTip(hex, x, y, touch) {
+  const o = PLANES.get(hex);
+  if (!o) { tip.classList.add("hidden"); return; }
+  placeTip(planeHTML(o), x, y, touch);
+}
+function planesNote() {
+  const rx = S.frame?.planes_rx, el = $("planes-note");
+  if (!el) return;
+  el.textContent = !rx || rx.state === "none" ? "Needs a USB ADS-B receiver plugged into the Mac (about $35). Nothing is looked up online."
+    : rx.state === "quiet" ? `Receiver on; no planes with a position in range right now${rx.heard ? ` (${rx.heard} heard)` : ""}.`
+    : `${rx.count} in range${rx.demo ? " (demo)" : ""}. Green: airliners and private planes · red: military · purple: anonymous.`;
+}
 let geoFlash = 0;
 function flashGeo(nowMs) {           // the lesson's "show me": pulse the TV-satellite belt for a few seconds
   if (!G.geo || !geoFlash) return;
@@ -807,9 +973,16 @@ function flashGeo(nowMs) {           // the lesson's "show me": pulse the TV-sat
   if (!on) geoFlash = 0;
 }
 let toastTimer = 0;
-function toast(html, ms = 9000) {
+$("storm-empty").addEventListener("click", () => $("storm-empty").classList.add("dismissed"));
+$("toast").addEventListener("click", (e) => {
+  const el = $("toast"), go = el.dataset.go;
+  el.classList.add("hidden"); delete el.dataset.go;
+  if (go && !e.target.closest(".tip-x")) EX.open(go);
+});
+function toast(html, ms = 9000, go = null) {
   const el = $("toast");
-  el.innerHTML = html; el.classList.remove("hidden");
+  if (go) el.dataset.go = go; else delete el.dataset.go;
+  el.innerHTML = html + `<button class="tip-x" aria-label="Close">✕</button>`; el.classList.remove("hidden");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add("hidden"), ms);
 }
 // What lessons and the Learn tab's buttons can do.
@@ -820,6 +993,18 @@ function act(name, arg) {
   else if (name === "speed") { setCam("earth"); GLOBE.setSpeed(+arg || 600); }
   else if (name === "game") { EX.close(); setCam("orbit"); setView("sky"); GAME.start(); }
   else if (name === "view") { EX.close(); setCam("orbit"); setView(arg); }
+  else if (name === "later") setPreview(+arg || 0);
+  else if (name === "find") FIND.open();
+  else if (name === "red") setRed(!document.documentElement.classList.contains("red"));
+  else if (name === "settings") { placeSettings(); $("settings").classList.remove("hidden"); $("gear").classList.add("on"); }
+  else if (name === "siri") toast(`Say <b>"Hey Siri, what's my Sky Dome tracking?"</b> or <b>"Hey Siri, when's the next pass in Sky Dome?"</b> Both are in the Shortcuts app too, for your Home Screen or Action button.`, 14000);
+  else if (name === "replay") { setCam("orbit"); setView("both"); if (!S.playing) togglePlay(); toast("Replaying the last half hour of your dish. Drag the bar to go further back; <b>LIVE</b> comes back to now.", 9000); }
+  else if (name === "planes") {
+    setCam("orbit"); setView("sky"); S.layers.planes = true; $("chk-planes").checked = true;
+    const rx = S.frame?.planes_rx;
+    toast(!rx || rx.state === "none" ? "<b>Airplanes</b> show up once a USB ADS-B receiver (about $35) is plugged into the Mac. Nothing is looked up online."
+      : `<b>${rx.count} airplanes</b> in range. Green: airliners and private planes · red: military · purple: anonymous. Tap one for its altitude and speed.`, 11000);
+  }
   else if (name === "tab") EX.open(arg);
   else if (name === "geo") {
     EX.close(); setCam("orbit"); setView("sky"); S.layers.geo = true; $("chk-geo").checked = true;
@@ -863,16 +1048,25 @@ function stepTimeline(dt) {
 
 // ---------------------------------------------------------------- interaction
 const tip = $("tooltip");
-function pickSat(ev) {      // nearest satellite on screen, with a finger-sized radius on touch
+// Finger-sized radius on touch.
+let pickDist = 0;
+// the nearest thing under a tap: a satellite or an airplane
+function pickAny(ev) {
+  const sat = pickSat(ev), ds = pickDist, plane = pickPlane(ev), dp = pickDist;
+  return sat != null && (plane == null || ds <= dp) ? { sat } : { plane };
+}
+const pickRadius = (ev) => (ev.pointerType === "touch" ? 30 : 16);
+function pickSat(ev) {      // nearest satellite on screen
   if (!G.sats.visible) return null;
   const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
-  let best = null, bd = ev.pointerType === "touch" ? 30 : 16;
+  let best = null, bd = pickRadius(ev);
   for (const o of satList) {
     V3.copy(o.disp).project(camera);
     if (V3.z > 1) continue;
     const d = Math.hypot((V3.x + 1) / 2 * r.width - x, (1 - V3.y) / 2 * r.height - y);
     if (d < bd) { bd = d; best = o.norad_id; }
   }
+  pickDist = bd;
   return best;
 }
 // "over Andros, Bahamas" for the story card; null when the frame has no ground point (old replays)
@@ -939,6 +1133,11 @@ function showTip(id, x, y, touch) {
     `${Math.round(s.range_km).toLocaleString()} km away · ${Math.round(s.alt_km)} km up` +
     (belowText(s) ? `<br><span class="below">Right below it: ${esc(groundName(s.sub_lat, s.sub_lon))}</span>` : "") +
     (locked ? `<br><span class="tag">YOUR DISH IS ON THIS ONE</span>` : "");
+  placeTip(tip.innerHTML, x, y, touch);
+}
+function placeTip(html, x, y, touch) {
+  tip.innerHTML = html + (touch ? `<button class="tip-x" aria-label="Close">✕</button>` : "");
+  tip.classList.toggle("pinned", !!touch);
   tip.classList.remove("hidden");
   const w = tip.offsetWidth, h = tip.offsetHeight;
   tip.style.left = `${Math.max(8, Math.min(x - (touch ? w / 2 : -14), innerWidth - w - 8))}px`;
@@ -949,29 +1148,108 @@ canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.c
 canvas.addEventListener("wheel", () => { lastInteract = performance.now(); }, { passive: true });
 canvas.addEventListener("pointermove", (ev) => {
   if (ev.pointerType !== "mouse" || S.pinned != null || GLOBE.on) return;
-  S.hover = pickSat(ev);
-  if (S.hover != null) showTip(S.hover, ev.clientX, ev.clientY, false); else tip.classList.add("hidden");
+  const any = pickAny(ev);
+  S.hover = any.sat ?? null;
+  const ph = S.pinnedPlane == null ? any.plane ?? null : null;
+  if (S.hover != null) showTip(S.hover, ev.clientX, ev.clientY, false);
+  else if (ph) showPlaneTip(ph, ev.clientX, ev.clientY, false);
+  else if (S.pinnedPlane == null) tip.classList.add("hidden");
 });
 canvas.addEventListener("pointerup", (ev) => {
   lastInteract = performance.now();
   if (GLOBE.on) return;
   if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 8 || performance.now() - down.t > 450) return;
-  const id = pickSat(ev);
+  if (closePopups()) return;          // a tap on the dome first puts away whatever is open
+  const touch = ev.pointerType !== "mouse", hadCard = !tip.classList.contains("hidden");
+  if (touch && hadCard && !document.documentElement.classList.contains("gaming")) { closeTip(); haptic("switch"); return; }   // on a phone, a tap on the dome first puts the card down
+  const { sat: id = null, plane: ph = null } = pickAny(ev);
   GAME.tap(id);
-  S.pinned = id; S.hover = null;
-  if (id != null) showTip(id, ev.clientX, ev.clientY, ev.pointerType !== "mouse"); else tip.classList.add("hidden");
+  S.pinned = id; S.pinnedPlane = ph; S.hover = null;
+  if (id != null) showTip(id, ev.clientX, ev.clientY, touch);
+  else if (ph) showPlaneTip(ph, ev.clientX, ev.clientY, touch);
+  else tip.classList.add("hidden");
 });
+function closeTip() { S.pinned = null; S.pinnedPlane = null; tip.classList.add("hidden"); }
+tip.addEventListener("click", closeTip);              // tap the card (or its ✕) to put it down
+function closePopups() {
+  let any = false;
+  if (!$("settings").classList.contains("hidden")) { $("settings").classList.add("hidden"); $("gear").classList.remove("on"); any = true; }
+  if (!$("find").classList.contains("hidden")) { FIND.close(); any = true; }
+  return any;
+}
 
 function placeSettings() {
   const top = $("hud-left").getBoundingClientRect().bottom + 8;
   $("settings").style.top = `${top}px`;
+}
+// What you picked last time (view, camera, layers, the story card folded): kept on this device only.
+function loadPrefs() { try { return JSON.parse(localStorage.getItem("skydome.prefs")) || {}; } catch { return {}; } }
+let prefsReady = false;      // don't save the defaults applied while starting up
+function savePrefs(patch) {
+  if (!prefsReady) return;
+  try { localStorage.setItem("skydome.prefs", JSON.stringify({ ...loadPrefs(), ...patch })); } catch { /* private mode */ }
+}
+// A light tap from the iPhone app (1.1+: it says so in __skyApp). Only while the page is on screen.
+function haptic(style) {
+  if (!window.__skyApp?.haptics || document.visibilityState !== "visible" || loadPrefs().haptics === false) return;
+  window.webkit?.messageHandlers?.skydome?.postMessage({ type: "haptic", style });
+}
+window.__skyHaptic = haptic;           // explore.js: a pass you picked is starting
+if (window.__skyApp?.haptics) {
+  $("haptic-row").classList.remove("hidden");
+  $("chk-haptic").checked = loadPrefs().haptics !== false;
+  $("chk-haptic").addEventListener("change", (e) => { savePrefs({ haptics: e.target.checked }); if (e.target.checked) haptic("switch"); });
+}
+function setRed(on, save = true) {
+  document.documentElement.classList.toggle("red", on);
+  $("chk-red").checked = on;
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = on ? "#000000" : "#04070d";
+  if (window.__skyApp?.redCamera) window.webkit?.messageHandlers?.skydome?.postMessage({ type: "red", on });   // tint Sky Finder's camera too
+  if (save) savePrefs({ red: on });
+}
+$("chk-red").addEventListener("change", (e) => setRed(e.target.checked));
+function restorePrefs() {
+  const p = loadPrefs();
+  if (!p.seenAll) setTimeout(() => {          // once per device: where everything lives
+    if (EX.exploring || !$("toast").classList.contains("hidden")) return;
+    toast("<b>New:</b> airplanes, Find, Sky later, night vision and more. Tap here (or <b>✦ Explore → All</b>) to see everything Sky Dome can do.", 12000, "all");
+    savePrefs({ seenAll: true });
+  }, 6000);
+  if (p.red) setRed(true, false);
+  else if (window.__skyApp?.redCamera) window.webkit?.messageHandlers?.skydome?.postMessage({ type: "red", on: false });   // a page from before may have left it on
+  for (const [id, key] of LAYER_BOXES) if (typeof p.layers?.[key] === "boolean") { S.layers[key] = p.layers[key]; $(id).checked = p.layers[key]; }
+  if (["sky", "storm", "fusion"].includes(p.view)) setView(p.view);
+  if (CAM_NAMES[p.cam] && p.cam !== "orbit") { markCam(p.cam); camName = p.cam; camera.position.copy(CAMS[p.cam].pos).multiplyScalar(camScale()); controls.target.copy(CAMS[p.cam].target); }
+  if (innerWidth <= 700 && p.storyMini) storyMini(true, false);
+  prefsReady = true;
 }
 function toggleIntro(show) {
   $("intro").classList.toggle("hidden", !show);
   if (!show) try { localStorage.setItem("skydome.introSeen", "1"); } catch { /* private mode */ }
 }
 document.querySelectorAll("#views [data-view]").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
-document.querySelectorAll("#cams [data-cam]").forEach((b) => b.addEventListener("click", () => setCam(b.dataset.cam)));
+document.querySelectorAll("[data-cam]").forEach((b) => b.addEventListener("click", () => setCam(b.dataset.cam)));
+$("cam-btn").addEventListener("click", (e) => { e.stopPropagation(); camMenu($("cams").classList.contains("hidden")); });
+document.addEventListener("pointerdown", (e) => { if (!$("cams").contains(e.target) && e.target !== $("cam-btn") && !$("cam-btn").contains(e.target)) camMenu(false); });
+
+// ---- the story card folds down to one line on phones, so the dome gets the screen
+function storyMini(mini, save = true) {
+  $("story").classList.toggle("mini", mini);
+  $("story-grip").setAttribute("aria-expanded", String(!mini));
+  $("story-grip").setAttribute("aria-label", mini ? "Show more" : "Show less");
+  if (save) savePrefs({ storyMini: mini });
+}
+$("story-grip").addEventListener("click", () => storyMini(!$("story").classList.contains("mini")));
+{
+  let y0 = null;
+  $("story").addEventListener("pointerdown", (e) => { if (innerWidth <= 700 && !e.target.closest("#details, button:not(#story-grip)")) y0 = e.clientY; });
+  $("story").addEventListener("pointerup", (e) => {
+    if (y0 == null) return;
+    const dy = e.clientY - y0; y0 = null;
+    if (Math.abs(dy) > 28) storyMini(dy > 0);
+  });
+  $("story").addEventListener("pointercancel", () => { y0 = null; });
+}
 $("gear").addEventListener("click", () => { placeSettings(); $("settings").classList.toggle("hidden"); $("gear").classList.toggle("on"); });
 $("help").addEventListener("click", () => toggleIntro($("intro").classList.contains("hidden")));
 $("intro-ok").addEventListener("click", () => toggleIntro(false));
@@ -990,7 +1268,9 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "l" || e.key === "L") goLive();
   else if (e.key === "?") toggleIntro($("intro").classList.contains("hidden"));
   else if (e.key === "e" || e.key === "E") EX.toggle();
-  else if (e.key === "Escape") { S.pinned = null; tip.classList.add("hidden"); toggleIntro(false); if (EX.exploring) EX.close(); }
+  else if (e.key === "n" || e.key === "N") setRed(!document.documentElement.classList.contains("red"));
+  else if (e.key === "f" || e.key === "F" || e.key === "/") { e.preventDefault(); FIND.toggle(); }
+  else if (e.key === "Escape") { closeTip(); $("toast").classList.add("hidden"); toggleIntro(false); if (EX.exploring) EX.close(); FIND.close(); }
 });
 $("btn-calibrate").addEventListener("click", async () => {
   if (!confirm("Snapshot the current signal levels as the clear-sky baseline? Do this only in clear weather.")) return;
@@ -1005,8 +1285,9 @@ async function postFrame(save) {
 }
 $("btn-frame-apply").addEventListener("click", () => postFrame(false));
 $("btn-frame-save").addEventListener("click", () => postFrame(true));
-for (const [id, key] of [["chk-geo", "geo"], ["chk-obs", "obs"], ["chk-cov", "cov"], ["chk-labels", "labels"], ["chk-spin", "spin"], ["chk-places", "places"], ["chk-others", "others"]]) {
-  $(id).addEventListener("change", (e) => { S.layers[key] = e.target.checked; });
+const LAYER_BOXES = [["chk-geo", "geo"], ["chk-obs", "obs"], ["chk-cov", "cov"], ["chk-labels", "labels"], ["chk-spin", "spin"], ["chk-places", "places"], ["chk-others", "others"], ["chk-planes", "planes"]];
+for (const [id, key] of LAYER_BOXES) {
+  $(id).addEventListener("change", (e) => { S.layers[key] = e.target.checked; savePrefs({ layers: { ...(loadPrefs().layers || {}), [key]: e.target.checked } }); });
 }
 
 // ---------------------------------------------------------------- frame timing (shown in Details)
@@ -1044,18 +1325,38 @@ function resize() {
 let viewShift = -1, viewLift = 0, viewFree = 0;
 function applyViewOffset() {
   const w = innerWidth, h = innerHeight;
-  if (EX?.ar) { camera.clearViewOffset(); viewShift = 0; return; }     // Sky Finder fills the screen like the camera
+  if (EX?.ar) { camera.clearViewOffset(); viewShift = 0; lastLift = null; return; }   // lastLift null: re-fit (no glide) on the way out     // Sky Finder fills the screen like the camera
   // centre the dome in the space the side panels leave: story card on the right, Explore on the left
   const right = $("story").offsetWidth ? Math.min($("story").offsetWidth + 24, w * 0.4) : 0;
   let left = EX?.exploring ? Math.min($("explore").offsetWidth + 24, w * 0.5) : 0;
   if (w - right - left < 0.9 * h) left = 0;     // no room beside Explore: let it overlap rather than shrink the dome
   const shift = w > 700 ? Math.round((right - left) / 2) : 0;
   viewFree = w > 700 ? w - right - left : w;
-  // Phones with Explore open: lift the dome into the space above the sheet.
-  const lift = w <= 700 && EX?.exploring ? Math.round(Math.min($("explore").offsetHeight, h * 0.6) / 2) : 0;
-  if (shift === viewShift && lift === viewLift) return;
-  viewShift = shift; viewLift = lift;
-  if (shift || lift) camera.setViewOffset(w, h, shift, lift, w, h); else camera.clearViewOffset();
+  // Phones: centre the dome in the space between the top bar and the card (or the Explore sheet) at the bottom.
+  let lift = 0;
+  if (w <= 700) {
+    const top = $("hud-left").getBoundingClientRect().bottom;
+    const sheet = EX?.exploring ? $("explore") : $("story");
+    const bottom = sheet.offsetHeight && getComputedStyle(sheet).display !== "none" ? h - sheet.getBoundingClientRect().top : 0;
+    lift = Math.round((Math.min(bottom, h * 0.6) - top) / 2);
+  }
+  liftGoal = lift;
+  if (lastLift === null || Math.abs(lift - viewLift) > h * 0.25) viewLift = lift;     // first fit, rotation, a sheet opening: jump
+  if (shift === viewShift && viewLift === lastLift) return;
+  viewShift = shift; setOffset();
+}
+// The story card grows and shrinks a line as its sentence changes: glide the dome instead of jumping it.
+let liftGoal = 0, lastLift = null;
+function setOffset() {
+  lastLift = viewLift;
+  const w = innerWidth, h = innerHeight;
+  if (viewShift || viewLift) camera.setViewOffset(w, h, viewShift, viewLift, w, h); else camera.clearViewOffset();
+}
+function easeLift(dt) {
+  if (EX?.ar) return;
+  if (Math.abs(liftGoal - viewLift) < 0.5) { if (viewLift !== liftGoal) { viewLift = liftGoal; setOffset(); } return; }
+  viewLift += (liftGoal - viewLift) * (1 - Math.exp(-dt / 0.35));
+  setOffset();
 }
 addEventListener("resize", resize);
 new ResizeObserver(() => {
@@ -1063,6 +1364,10 @@ new ResizeObserver(() => {
   viewShift = -1; applyViewOffset();
 }).observe($("story"));
 new ResizeObserver(() => { viewShift = -1; applyViewOffset(); }).observe($("explore"));
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty("--hud-b", `${Math.round($("hud-left").getBoundingClientRect().bottom)}px`);
+  viewShift = -1; applyViewOffset();
+}).observe($("hud-left"));
 
 let lastMs = performance.now();
 function frameOnce(nowMs) {
@@ -1075,11 +1380,13 @@ function frameOnce(nowMs) {
   applyVisibility();
   renderDynamic(dt, nowMs);
   renderOthers(dt);
+  renderPlanes(dt, nowMs);
   flashGeo(nowMs);
   GAME.frame();
   declutterPlaces(nowMs);
   renderDish(dt, nowMs);
   EX.frame(dt, nowMs);
+  easeLift(dt);
   updateStory(nowMs);
   if (!EX.ar) {
     controls.autoRotate = S.layers.spin && camName === "orbit" && !camAnim && S.pinned == null && !EX.exploring && nowMs - lastInteract > 12000;
@@ -1097,11 +1404,31 @@ EX = initExplore({ THREE, S, G, scene, camera, controls, renderer, R, azel, fatL
   wBegin, wPush, wEnd, $, esc, compass, FAT, LABELS, DISH_TOP, BEAM_FROM, setView, scaleLabel, declutter, act: (n, a) => act(n, a) });
 GAME = initGame({ S, $, esc, now: nowServer, slotLeft, compass });
 GLOBE = initGlobe({ THREE, OrbitControls, renderer, canvas, S, $, esc, compass, now: nowServer, onClose: () => setCam("orbit") });
-$("explore-btn").addEventListener("click", () => { if (GLOBE.on) setCam("orbit"); });
-window.__sky = { S, G, camera, THREE, EX, GLOBE, GAME, frameOnce: () => frameOnce(performance.now()) };   // debug handle
+$("explore-btn").addEventListener("click", () => { if (GLOBE.on) setCam("orbit"); FIND.close(); });
+FIND = initFind({ S, $, esc, compass, GLOBE, OTHERS, PLANES, setCam,
+  pinPlane: (hex) => {
+    const o = PLANES.get(hex);
+    if (!o) return;
+    if (S.view === "storm") setView("sky");
+    if (!S.layers.planes) { S.layers.planes = true; $("chk-planes").checked = true; }
+    const v = o.disp.clone().project(camera);
+    S.pinned = null; S.pinnedPlane = hex; S.hover = null;
+    showPlaneTip(hex, (v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, true);
+  },
+  pinSat: (id) => {         // pick a satellite on the dome as if it had been tapped
+    const o = S.sats.get(id);
+    if (!o) return;
+    if (S.view === "storm") setView("sky");
+    const v = o.disp.clone().project(camera);
+    S.pinned = id; S.hover = null;
+    showTip(id, (v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, true);
+  },
+  closeOthers: () => { if (EX.exploring) EX.close(); camMenu(false); $("settings").classList.add("hidden"); $("gear").classList.remove("on"); toggleIntro(false); } });
+window.__sky = { S, G, camera, THREE, EX, GLOBE, GAME, PLANES, frameOnce: () => frameOnce(performance.now()) };   // debug handle
 resize();
 camera.position.copy(CAMS.orbit.pos).multiplyScalar(camScale()); camFit = camScale();
 setView("sky");
+restorePrefs();
 try {
   if (!localStorage.getItem("skydome.introSeen")) toggleIntro(true);
   if (localStorage.getItem("skydome.details") === "1") { $("details").classList.remove("hidden"); $("details-toggle").setAttribute("aria-expanded", "true"); }

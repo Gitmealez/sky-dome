@@ -12,6 +12,8 @@ import WebKit
 ///   ar-start     Sky Finder: camera behind a transparent page, phone attitude streamed into it
 ///   ar-stop
 ///   activity-start  count a pass down on the Lock Screen (a Live Activity; 1.1 and later)
+///   haptic       a light tap: "switch" (the dish moved to a new satellite) or "pass" (a pass you picked is starting)
+///   red          night vision: tint Sky Finder's camera red too (the page tints itself)
 /// Your location, used for true north and the "you're away from your dish" note, goes only into the
 /// page on this iPhone; the page never sends it anywhere.
 @MainActor @Observable
@@ -21,6 +23,9 @@ final class SkyNative: NSObject {
     @ObservationIgnored weak var web: WKWebView?
     @ObservationIgnored var store: DomeStore?
     private(set) var arActive = false
+    private(set) var red = false
+    @ObservationIgnored private let tap = UIImpactFeedbackGenerator(style: .light)
+    @ObservationIgnored private let done = UINotificationFeedbackGenerator()
     @ObservationIgnored let camera = CameraFeed()
     @ObservationIgnored private let motion = CMMotionManager()
     @ObservationIgnored private let location = CLLocationManager()
@@ -54,6 +59,10 @@ final class SkyNative: NSObject {
         case "ar-start": startFinder()
         case "ar-stop": stopFinder(notifyPage: false)
         case "activity-start": startActivity(m)
+        case "haptic":
+            guard UIApplication.shared.applicationState == .active else { return }
+            if (m["style"] as? String) == "pass" { done.notificationOccurred(.success) } else { tap.impactOccurred(intensity: 0.7) }
+        case "red": red = (m["on"] as? Bool) == true
         default: break
         }
     }

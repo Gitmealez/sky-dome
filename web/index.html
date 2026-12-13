@@ -25,23 +25,28 @@
     <span class="dot" id="link-dot"></span><span class="brand-name">Sky Dome</span>
     <span class="dim" id="link-text">connecting</span>
     <button id="explore-btn" class="explore-btn" title="Explore (E)" aria-label="Explore: tonight, learn, trees and roof, the dish's day, alerts">✦ Explore</button>
+    <button id="find-btn" class="round" title="Find a satellite (F)" aria-label="Find a satellite"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
+    <button id="gear" class="round" title="Settings" aria-label="Settings">⚙</button>
     <button id="help" class="round" title="What am I looking at?" aria-label="What am I looking at?">?</button>
   </div>
-  <nav class="pills" id="views">
-    <button data-view="sky" class="on"><kbd>1</kbd>Satellites</button>
-    <button data-view="storm"><kbd>2</kbd>Weather</button>
-    <button data-view="fusion"><kbd>3</kbd>Both</button>
-  </nav>
-  <nav class="pills small" id="cams">
-    <button data-cam="orbit" class="on">3D</button>
-    <button data-cam="zenith">Overhead</button>
-    <button data-cam="horizon">Horizon</button>
-    <button data-cam="earth" title="Earth (4)">🌍 Earth</button>
-    <button id="gear" title="Settings" aria-label="Settings">⚙</button>
+  <div class="bar-row">
+    <nav class="seg" id="views" aria-label="What to show">
+      <button data-view="sky" class="on"><kbd>1</kbd>Satellites</button>
+      <button data-view="storm"><kbd>2</kbd>Weather</button>
+      <button data-view="fusion"><kbd>3</kbd>Both</button>
+    </nav>
+    <button id="cam-btn" class="cam-btn" aria-haspopup="true" aria-expanded="false" aria-label="Camera angle"><span id="cam-name">3D</span> ▾</button>
+    <button data-cam="earth" class="earth-btn" title="Earth (4)" aria-label="Earth view">🌍</button>
+  </div>
+  <nav id="cams" class="cam-menu hidden" aria-label="Camera angle">
+    <button data-cam="orbit" class="on"><b>3D</b><span>The dome from the side</span></button>
+    <button data-cam="zenith"><b>Overhead</b><span>Looking straight down, north up</span></button>
+    <button data-cam="horizon"><b>Horizon</b><span>Standing at the dish, looking out</span></button>
   </nav>
 </header>
 
 <section id="story" class="panel">
+  <button id="story-grip" class="grip" aria-label="Show less" aria-expanded="true"><i></i></button>
   <div id="story-kicker" class="kicker">YOUR DISH</div>
   <div id="story-title">Connecting…</div>
   <div id="story-sub" class="sub"></div>
@@ -65,16 +70,16 @@
   <button id="details-toggle" class="link" aria-expanded="false">Details</button>
   <div id="details" class="hidden">
     <dl id="telemetry">
-      <dt>LOCK</dt><dd id="t-lock">—</dd>
-      <dt>MATCH</dt><dd id="t-err">—</dd>
-      <dt>SIGNAL</dt><dd id="t-sq">—</dd>
+      <dt>Satellite</dt><dd id="t-lock">—</dd>
+      <dt>Beam match</dt><dd id="t-err">—</dd>
+      <dt>Signal</dt><dd id="t-sq">—</dd>
       <dt>GPS</dt><dd id="t-gps">—</dd>
-      <dt>DISH</dt><dd id="t-dish">—</dd>
-      <dt>SLOT</dt><dd id="t-hand">—</dd>
-      <dt>MAX FADE</dt><dd id="t-fade">—</dd>
-      <dt>BASELINE</dt><dd id="t-base">—</dd>
-      <dt>MAP</dt><dd id="t-sats">—</dd>
-      <dt>DISPLAY</dt><dd id="t-perf">—</dd>
+      <dt>Dish aim</dt><dd id="t-dish">—</dd>
+      <dt>Switches</dt><dd id="t-hand">—</dd>
+      <dt>Rain fade</dt><dd id="t-fade">—</dd>
+      <dt>Clear-sky ref</dt><dd id="t-base">—</dd>
+      <dt>Sky mapped</dt><dd id="t-sats">—</dd>
+      <dt>Frame rate</dt><dd id="t-perf">—</dd>
     </dl>
     <ol id="handoffs"></ol>
   </div>
@@ -96,15 +101,18 @@
 </div>
 
 <section id="explore" class="panel hidden" role="dialog" aria-label="Explore">
+  <div class="ex-top">
   <div class="ex-head"><b>Explore</b><button id="ex-close" class="round" aria-label="Close">✕</button></div>
-  <button id="ex-finder" class="finder hidden"><span class="finder-icon">◎</span><span><b>Sky Finder</b><span>Hold your iPhone up: satellites, the beam and your treeline over the camera</span></span></button>
   <nav class="pills small ex-tabs" id="ex-tabs">
-    <button data-tab="tonight" class="on">Tonight</button>
+    <button data-tab="all" class="on">All</button>
+    <button data-tab="tonight">Tonight</button>
     <button data-tab="learn">Learn</button>
     <button data-tab="skyline">Trees &amp; roof</button>
     <button data-tab="day">Dish's day</button>
     <button data-tab="alerts">Alerts</button>
   </nav>
+  </div>
+  <button id="ex-finder" class="finder hidden"><span class="finder-icon">◎</span><span><b>Sky Finder</b><span>Hold your iPhone up: satellites, the beam and your treeline over the camera</span></span></button>
   <div id="ex-body"></div>
 </section>
 
@@ -142,6 +150,10 @@
       <div class="row"><button id="btn-pair-copy">COPY LINK</button><button id="btn-pair-hide">HIDE</button></div>
     </div>
   </div>
+  <h3>DISPLAY</h3>
+  <label class="row"><input type="checkbox" id="chk-red"> Night vision (red)</label>
+  <p class="dim tiny">Turns the screen red so it doesn't spoil your eyes' dark adaptation outside. Turn your iPhone's brightness down too.</p>
+  <label class="row hidden" id="haptic-row"><input type="checkbox" id="chk-haptic" checked> Haptic taps (each switch, and when a pass you picked starts)</label>
   <h3>LAYERS</h3>
   <label class="row"><input type="checkbox" id="chk-geo" checked> TV satellite belt</label>
   <label class="row"><input type="checkbox" id="chk-obs" checked> Blocked sky</label>
@@ -149,6 +161,8 @@
   <label class="row"><input type="checkbox" id="chk-labels" checked> Satellite labels</label>
   <label class="row"><input type="checkbox" id="chk-places" checked> Places on the ground</label>
   <label class="row"><input type="checkbox" id="chk-others" checked> Space stations, Kuiper, OneWeb</label>
+  <label class="row"><input type="checkbox" id="chk-planes" checked> Airplanes</label>
+  <p class="dim tiny" id="planes-note"></p>
   <label class="row"><input type="checkbox" id="chk-spin" checked> Slowly turn when idle</label>
 </div>
 
@@ -170,9 +184,15 @@
 <section id="globe-card" class="panel hidden" aria-label="Satellite life story"></section>
 <div id="globe-labels" class="hidden"><span id="gl-you" class="gl gl-you"></span><span id="gl-lock" class="gl gl-lock"></span><span id="gl-sel" class="gl gl-sel"></span></div>
 
+<section id="find" class="panel hidden" role="dialog" aria-label="Find a satellite">
+  <div class="fd-head"><input id="find-q" type="search" placeholder="Starlink number or name, ISS, Hubble…" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button id="find-close" class="round" aria-label="Close">✕</button></div>
+  <div id="find-list"></div>
+</section>
 <section id="game" class="panel hidden" aria-label="Guess the next satellite"></section>
 <div id="toast" class="panel hidden" role="status"></div>
 <div id="tooltip" class="panel hidden"></div>
+<button id="later-chip" class="panel hidden" aria-label="Showing the sky later. Back to now"></button>
+<div id="redlight" aria-hidden="true"></div>
 <div id="legend" class="dim tiny"></div>
 
 <script type="module" src="/demo.js"></script>   <!-- demo mode only (App Store review, screenshots); must come first -->
