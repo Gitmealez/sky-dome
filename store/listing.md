@@ -15,8 +15,10 @@ See the satellite your dish is beaming to right now, live in 3D. No dish yet? Ta
 
 ## Keywords
 
+(1.2.1: added "skydome" so the one-word spelling finds the app; split "launch train"; dropped night, fade to fit 100 chars.)
+
 ```
-tracker,orbit,launch train,obstruction,night,passes,stargazing,AR,3D,beam,internet,radar,rain fade
+skydome,tracker,orbit,launch,train,obstruction,stargazing,passes,AR,3D,beam,internet,radar,rain
 ```
 
 ## Description
