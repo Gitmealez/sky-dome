@@ -54,6 +54,7 @@ class State:
         self.storm = StormProcessor()
         self.hist = History()
         self.clients: set[WebSocket] = set()
+        self.overhead_busy = False
         self.status: dict = {}
         self.frames = 0
         self.last_ok = 0.0
@@ -140,7 +141,9 @@ async def tick() -> None:
         S.others_visible = await asyncio.to_thread(S.others.visible, t)
         S.visible_t = t
 
-    await asyncio.to_thread(S.planes.read, t)
+    await asyncio.to_thread(S.planes.read, t, bool(S.clients), S.alerts.state["prefs"]["overhead"])
+    if S.planes.circling and S.alerts.state["prefs"]["overhead"]:
+        asyncio.create_task(overhead_alert(list(S.planes.circling)))
 
     # persist
     S.hist.add_tick(t, sq, beam, sample, lock)
@@ -246,6 +249,18 @@ async def tonight_refresher() -> None:
         except Exception as exc:
             print("[fleet] altitude log failed:", exc)
         await asyncio.sleep(1800)
+
+
+async def overhead_alert(circling: list[dict]) -> None:
+    if S.overhead_busy:
+        return
+    S.overhead_busy = True
+    try:
+        await asyncio.to_thread(S.alerts.check_overhead, circling)      # a push blocks: never in the frame loop
+    except Exception as exc:
+        print("[alerts] overhead failed:", exc)
+    finally:
+        S.overhead_busy = False
 
 
 async def alert_checker() -> None:

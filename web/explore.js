@@ -11,7 +11,8 @@ import { learnHTML, LESSONS } from "./learn.js";
 
 export function initExplore(K) {
   const { THREE, S, G, scene, camera, controls, renderer, R, azel, fatLine, makeLabel, setLabel,
-    pointsLayer, wBegin, wPush, wEnd, $, esc, compass, FAT, LABELS, DISH_TOP, BEAM_FROM, setView, scaleLabel, declutter, act } = K;
+    pointsLayer, wBegin, wPush, wEnd, $, esc, compass, FAT, LABELS, DISH_TOP, BEAM_FROM, setView, scaleLabel, declutter, act,
+    PLANES, PLANE_FILTERS, setPlaneFilter, planeName, planeIcon, planeLook, pinPlane, planesWait, NO_PLANES, setCam } = K;
   const native = window.webkit?.messageHandlers?.skydome || null;
   const X = { open: false, tab: "all", data: {}, sel: null, replay: null, ar: null, wall: true, loadedAt: {} };
   const overlay = new THREE.Group(); scene.add(overlay);      // per-tab drawings on the dome
@@ -59,6 +60,7 @@ export function initExplore(K) {
     document.querySelectorAll("#ex-tabs [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
     drop(overlay); stopReplay(true);
     render();
+    if (name === "above") { setCam("orbit"); if (S.view === "storm") setView("sky"); if (S.planeFilter === "all") setPlaneFilter("above"); render(); peek(); return; }
     if (name === "all") return;                    // the feature grid needs no data
     const src = { tonight: "/api/tonight", learn: "/api/fleet", skyline: "/api/skyline", day: "/api/fingerprint?hours=24", alerts: "/api/alerts" }[name];
     for (const [key, url] of { tonight: [["launches", "/api/launches"], ["others", "/api/others"]], learn: [["sw", "/api/spaceweather"]] }[name] || []) extra(name, key, url);
@@ -77,16 +79,49 @@ export function initExplore(K) {
   }
   const H = { esc, when: (t) => when(t), num: (n) => Number(n || 0).toLocaleString() };
   function render() {
-    body.innerHTML = ({ all: allHTML, tonight: tonightHTML, learn: () => learnHTML(X.data.learn, X.data.sw, H), skyline: skylineHTML, day: dayHTML, alerts: alertsHTML })[X.tab]();
+    body.innerHTML = ({ all: allHTML, above: aboveHTML, tonight: tonightHTML, learn: () => learnHTML(X.data.learn, X.data.sw, H), skyline: skylineHTML, day: dayHTML, alerts: alertsHTML })[X.tab]();
+    if (X.tab === "above") aboveTick();
     wire();
   }
   function draw() {
     drop(overlay);
-    ({ all: () => {}, tonight: drawTonight, learn: () => {}, skyline: drawSkyline, day: drawDay, alerts: () => {} })[X.tab]();
+    ({ all: () => {}, above: () => {}, tonight: drawTonight, learn: () => {}, skyline: drawSkyline, day: drawDay, alerts: () => {} })[X.tab]();
     peek();
   }
   // On phones the sheet shrinks while something is drawn on the dome, so you can see it.
-  function peek() { panel.classList.toggle("peek", (X.tab === "tonight" && !!X.sel) || X.tab === "skyline" || !!X.replay); }
+  function peek() { panel.classList.toggle("peek", (X.tab === "tonight" && !!X.sel) || X.tab === "skyline" || X.tab === "above" || !!X.replay); }
+
+  // ------------------------------------------------------------- ABOVE ME: aircraft near the dish, live
+  function aboveHTML() {
+    return `<div class="ab-chips">${Object.entries(PLANE_FILTERS).map(([k, [n]]) => `<button data-pf="${k}">${n} <em></em></button>`).join("")}</div>
+      <div id="ab-list"></div>
+      <p class="dim tiny" id="ab-foot"></p>`;
+  }
+  function aboveTick() {
+    if (!X.open || X.tab !== "above" || !$("ab-list") || X.pressing) return;
+    const rx = S.frame?.planes_rx, all = [...PLANES.values()];
+    for (const b of body.querySelectorAll("[data-pf]")) {
+      b.classList.toggle("on", b.dataset.pf === S.planeFilter);
+      b.querySelector("em").textContent = all.filter(PLANE_FILTERS[b.dataset.pf][1]).length;
+    }
+    const rows = all.filter(PLANE_FILTERS[S.planeFilter][1]).sort((a, b) => a.ground_km - b.ground_km).slice(0, 40).map((o) =>
+      `<button class="fd-row" data-hex="${esc(o.hex)}"><span><b><i class="ab-dot p-${planeLook(o)}"></i>${planeIcon(o)} ${esc(planeName(o))}</b><span>${[o.model, o.owner].filter(Boolean).map(esc).join(" · ") || (o.heli ? "Helicopter" : "Aircraft")}</span>
+        <span>${o.alt_ft.toLocaleString()} ft · ${o.ground_km < 10 ? o.ground_km.toFixed(1) : Math.round(o.ground_km)} km ${compass(o.az)}${o.gs_kt ? ` · ${o.gs_kt} kt` : ""}</span></span></button>`);
+    const none = !rx || rx.state === "none" ? NO_PLANES : rx.state === "waiting" || rx.state === "offline" ? planesWait(rx)
+      : S.planeFilter === "above" ? `Nothing within ${rx.above_km || 5} km of you right now.` : "None in range right now.";
+    const html = rows.join("") || `<p class="dim">${none}</p>`;
+    if (X.abHtml !== html || !$("ab-list").firstChild) { X.abHtml = html; $("ab-list").innerHTML = html; }
+    const foot = `${rx?.via === "adsb.fi" ? `Live data: <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a>. ` : ""}Shows aircraft that send a signal. Anything with its transponder off, and most small drones, can't be seen.`;
+    if (X.abFoot !== foot || !$("ab-foot").firstChild) { X.abFoot = foot; $("ab-foot").innerHTML = foot; }
+  }
+  setInterval(aboveTick, 1000);
+  body.addEventListener("pointerdown", () => { X.pressing = true; });       // don't swap a row out from under a finger
+  for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => setTimeout(() => { X.pressing = false; }, 60));
+  body.addEventListener("click", (e) => {
+    const f = e.target.closest("[data-pf]"), r = e.target.closest("[data-hex]");
+    if (f) { setPlaneFilter(f.dataset.pf); X.pressing = false; aboveTick(); }
+    else if (r) pinPlane(r.dataset.hex);
+  });
 
   // ------------------------------------------------------------- TONIGHT
   const KIND = {
@@ -108,7 +143,7 @@ export function initExplore(K) {
       ["🌙", "Tonight", "What crosses your sky: the space station, launch trains, bright passes", "tab:tonight"],
       ["🔍", "Find", "Any Starlink, the ISS, Hubble, or an airplane by callsign", "find"],
       native && ["◎", "Sky Finder", "Hold your iPhone up: satellites and the beam over the camera", "finder"],
-      ["✈", "Airplanes", "Planes over you, military and anonymous ones too", "planes"],
+      ["🚁", "Above me", "Helicopters, planes and unidentified aircraft near you, live", "tab:above"],
       ["⏩", "Sky later", "Slide up to 12 hours ahead and see the predicted sky", "later"],
       ["🌍", "Earth view", "Every Starlink around the planet, and each one's life story", "earth"],
       ["🌧", "Weather", "Rain radar, and how much it fades your signal", "view:both"],
@@ -397,7 +432,8 @@ export function initExplore(K) {
   // ------------------------------------------------------------- ALERTS
   const ALERTS = [["offline", "Dish stops answering", "and when it's back"], ["train", "Launch train overhead", "20 min before a fresh train crosses your dark sky"],
     ["bright", "Space station overhead", "10 min before the ISS, Tiangong or Hubble crosses your dark sky where you can see it"],
-    ["skyline", "More sky blocked", "if trees or roof grow 3+ points in a week"], ["rain", "Rain fade (beta)", "off until it's been checked against real rain"]];
+    ["skyline", "More sky blocked", "if trees or roof grow 3+ points in a week"],
+    ["overhead", "Something circling above you", "an aircraft going round within 5 km, or a helicopter that stays 6 minutes"], ["rain", "Rain fade (beta)", "off until it's been checked against real rain"]];
   function alertsHTML() {
     const d = X.data.alerts;
     if (!d) return `<p class="dim">Loading…</p>`;
@@ -610,6 +646,7 @@ export function initExplore(K) {
   }
   return { frame, get ar() { return !!X.ar; }, get exploring() { return X.open; }, close: () => toggle(false), toggle: () => toggle(!X.open),
     open: (name) => { if (!X.open) { X.tab = name || X.tab; toggle(true); } else tab(name || X.tab); },
+    syncAbove: () => { if (X.tab === "above") aboveTick(); },
     syncLater: () => { const r = $("later"); if (r) { r.value = 0; $("later-time").textContent = laterLabel(0); } } };
 }
 

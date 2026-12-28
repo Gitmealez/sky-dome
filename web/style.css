@@ -399,12 +399,12 @@ html.demo .owner-only { display: none; }
 #later-time { font-variant-numeric: tabular-nums; color: var(--cyan); font-weight: 600; font-size: 12.5px; }
 #later { width: 100%; accent-color: var(--cyan); margin: 8px 0 2px; }
 .later-key { display: flex; justify-content: space-between; }
-#later-chip { left: 50%; transform: translateX(-50%); top: calc(var(--hud-b, 138px) + 8px); z-index: 6; padding: 7px 12px; border-radius: 999px;
+#later-chip, #plane-chip { left: 50%; transform: translateX(-50%); top: calc(var(--hud-b, 138px) + 8px); z-index: 6; padding: 7px 12px; border-radius: 999px;
   font-size: 12.5px; color: var(--soft); white-space: nowrap; border-color: rgba(62, 230, 255, 0.45); background: #0a1520; }
-#later-chip b { color: var(--text); font-variant-numeric: tabular-nums; }
+#later-chip b, #plane-chip b { color: var(--text); font-variant-numeric: tabular-nums; }
 .lc-x { color: var(--cyan); margin-left: 6px; font-weight: 600; }
-#later-chip:active { transform: translateX(-50%) scale(0.97); }
-.earth #later-chip, .ar #later-chip { display: none !important; }
+#later-chip:active, #plane-chip:active { transform: translateX(-50%) scale(0.97); }
+.earth #later-chip, .ar #later-chip, #plane-chip { display: none !important; }
 
 /* ---- narrow top bar (iPhone app: the corner is the app's status button) ---- */
 .brand-name, .explore-btn, #link-text { white-space: nowrap; }
@@ -428,6 +428,15 @@ html.demo .owner-only { display: none; }
 #tooltip .ptag.p-plane { background: rgba(141,255,176,0.18); color: #8dffb0; }
 #tooltip .p-mil { background: rgba(255,106,92,0.2); color: #ff8a7e; }
 #tooltip .p-anon { background: rgba(201,162,255,0.2); color: #d3b4ff; }
+#tooltip .p-heli { background: rgba(255,216,77,0.2); color: #ffd84d; }
+#ab-list { display: flex; flex-direction: column; gap: 6px; }
+#ab-foot a { color: var(--cyan); }
+.ab-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 8px; }
+.ab-chips button { padding: 6px 11px; border-radius: 999px; font-size: 13px; }
+.ab-chips button em { font-style: normal; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.ab-chips button.on { background: var(--cyan, #3ee6ff); color: #03212a; }
+.ab-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: #8dffb0; }
+.ab-dot.p-heli { background: #ffd84d; } .ab-dot.p-mil { background: #ff6a5c; } .ab-dot.p-anon { background: #c9a2ff; }
 #storm-empty { cursor: pointer; }
 #storm-empty.dismissed { display: none !important; }
 

@@ -50,10 +50,10 @@ export function initFind({ S, $, esc, compass, GLOBE, OTHERS, PLANES, pinSat, pi
       rows.push(`<button class="fd-row" data-station="${id}"><span><b>${n}</b><span>${what}</span></span>${o ? `<em class="fd-now">over you</em>` : ""}</button>`);
     }
     const planes = [...(PLANES?.values() || [])];
-    const ph = q ? planes.filter((o) => (o.call || "").toLowerCase().includes(q) || o.hex.includes(q) || (q.length >= 3 && "military".startsWith(q) && o.kind === "mil") || (q.length >= 3 && "anonymous".startsWith(q) && o.kind === "anon"))
+    const ph = q ? planes.filter((o) => (o.call || "").toLowerCase().includes(q) || o.hex.includes(q) || (q.length >= 3 && "military".startsWith(q) && o.kind === "mil") || (q.length >= 3 && ("anonymous".startsWith(q) || "unidentified".startsWith(q)) && o.kind === "anon") || (q.length >= 3 && "helicopter".startsWith(q) && o.heli) || (o.reg || "").toLowerCase().startsWith(q))
       : planes.sort((a, b) => a.dist_km - b.dist_km).slice(0, 3);
     if (ph.length) rows.push(`<h4>${q ? "Airplanes" : "Airplanes nearest you"}</h4>`);
-    for (const o of ph.slice(0, 12)) rows.push(`<button class="fd-row" data-plane="${esc(o.hex)}"><span><b>✈ ${esc(o.call || (o.kind === "anon" ? "Anonymous" : o.hex.toUpperCase()))}</b><span>${o.alt_ft.toLocaleString()} ft · ${Math.round(o.dist_km)} km ${compass(o.az)}${o.kind === "mil" ? " · military" : o.kind === "anon" ? " · anonymous" : ""}</span></span><em class="fd-now">dome</em></button>`);
+    for (const o of ph.slice(0, 12)) rows.push(`<button class="fd-row" data-plane="${esc(o.hex)}"><span><b>${o.heli ? "🚁" : "✈"} ${esc(o.call || o.reg || (o.kind === "anon" ? "Unidentified" : o.hex.toUpperCase()))}</b><span>${o.alt_ft.toLocaleString()} ft · ${Math.round(o.dist_km)} km ${compass(o.az)}${o.kind === "mil" ? " · military" : o.kind === "anon" ? " · anonymous" : ""}</span></span><em class="fd-now">dome</em></button>`);
     if (!q) {
       const now = [...S.sats.entries()].filter(([, s]) => !s.gone && s.name).sort((a, b) => b[1].el - a[1].el).slice(0, 8);
       if (now.length) rows.push(`<h4>Highest over you right now</h4>`);

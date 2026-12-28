@@ -139,10 +139,16 @@ plane and ground track are drawn. **+ Others** adds Amazon Kuiper, OneWeb, the s
 (`backend/others.py`; each CelesTrak group fetched at most every 12 h). The world map is Natural Earth via
 world-atlas (`web/vendor/countries-110m.json`, ISC). The SATCAT (launch and decay dates) is fetched at most daily.
 
-## Airplanes (USB ADS-B receiver)
+## Airplanes and helicopters (USB ADS-B receiver, or an online feed)
 
 `backend/planes.py` reads the `aircraft.json` an ADS-B decoder writes and puts every plane with a position on
-the dome (green: airliners and private planes, red: military, purple: anonymous). Nothing is looked up online.
+the dome (green: airliners and private planes, red: military, purple: unidentified, yellow: helicopters). With a receiver nothing is looked up online.
+
+No receiver? Set `PLANES_ONLINE=1` in `.env` (off by default) and the Mac asks [adsb.fi](https://adsb.fi), a free feed for
+personal, non-commercial use, what is flying around your area. It sends the area rounded to 0.1 degree (about 10 km),
+never your exact spot, and only while a page is open or the "Something circling above you" alert is on. A connected
+receiver always wins. **Explore → Above me** lists what is near you, with filters for helicopters, military and
+unidentified aircraft. Aircraft with the transponder off, and most small drones, can't be seen either way.
 
 1. Hardware: an RTL-SDR dongle for 1090 MHz (the FlightAware Pro Stick Plus has the 1090 MHz filter built in)
    and a 1090 MHz antenna, as high as you can put it (a window helps, outside is best).

@@ -10,6 +10,8 @@ Rules (each can be switched off on the page):
            rising to 20°+, starting in the next 10 min.
   skyline  blocked sky grew 3+ points in a week, over cells mapped on both days (new growth on a tree,
            a new roof line). Daytime only.
+  overhead off by default: an aircraft circles above you (1.5 turns within 5 km), or a helicopter stays there
+           6 minutes. Once per aircraft every 3 hours. With the online feed this keeps it asking all day.
   rain     BETA, off by default: signal fade >= 10% held for 10 min with a learned clear-sky baseline.
            Unverified in real rain, so it stays off until it has been checked against radar.
 At most 8 pushes a day across all rules ("test" is exempt).
@@ -25,7 +27,7 @@ from .config import DATA
 
 STATE_FILE = DATA / "alerts_state.json"
 LOG_FILE = DATA / "alerts_log.jsonl"
-DEFAULT_PREFS = {"offline": True, "train": True, "bright": True, "skyline": True, "rain": False}
+DEFAULT_PREFS = {"offline": True, "train": True, "bright": True, "skyline": True, "overhead": False, "rain": False}
 DAILY_CAP = 8
 OFFLINE_AFTER_S = 300
 BACK_AFTER_S = 120
@@ -35,6 +37,7 @@ TRAIN_MIN_EL = 25.0
 BRIGHT_LEAD_S = 10 * 60
 BRIGHT_MIN_EL = 20.0
 PLAIN = {"ISS": "The space station", "Tiangong": "China's space station", "Hubble": "Hubble"}
+OVERHEAD_AGAIN_S = 3 * 3600
 RAIN_FADE = 0.10
 RAIN_HOLD_S = 600
 RAIN_COOLDOWN_S = 3 * 3600
@@ -104,6 +107,24 @@ class Alerts:
             f.write(json.dumps(row) + "\n")
         _trim(LOG_FILE, 300)
         return row
+
+    def check_overhead(self, circling: list[dict]) -> list[dict]:
+        """Called every few seconds with the aircraft going round above you (backend.planes)."""
+        if not self.state["prefs"]["overhead"]:
+            return []
+        now, last, fired = time.time(), self.state.setdefault("overhead", {}), []
+        for a in circling:
+            if now - last.get(a["hex"], 0) < OVERHEAD_AGAIN_S:
+                continue
+            last[a["hex"]] = now
+            for k in [k for k, v in last.items() if now - v > OVERHEAD_AGAIN_S]:
+                del last[k]
+            what = "Helicopter" if a["heli"] else "Military aircraft" if a["kind"] == "mil" else "Aircraft"
+            name = a["call"] or a["reg"] or "no name sent"
+            who = f" ({a['owner']})" if a.get("owner") else ""
+            fired.append(self.fire("overhead", f"overhead-{a['hex']}-{int(now // 60)}", f"{what} circling above you",
+                                   f"{name}{who}, {a['alt_ft']:,} ft up, {a['ground_km']} km away."))
+        return [f for f in fired if f]
 
     # ---- rules ---------------------------------------------------------------------------
     def check(self, *, last_ok: float, tonight: dict | None, growth: dict | None, storm: dict | None,

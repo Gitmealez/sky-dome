@@ -863,18 +863,44 @@ function renderOthers(dt) {
   }
   wEnd(G.others);
 }
-// ---------------------------------------------------------------- airplanes (a USB ADS-B receiver on the Mac)
+// ---------------------------------------------------------------- aircraft (a USB ADS-B receiver on the Mac, or the optional online feed)
 // Each frame lists the planes it hears: where they are and where they'll be in 15 s, so they glide between frames.
-const PLANE_COL = { plane: new THREE.Color("#8dffb0"), mil: new THREE.Color("#ff6a5c"), anon: new THREE.Color("#c9a2ff") };
-const PLANE_LABEL = { plane: ["#06210f", "rgba(141,255,176,0.92)"], mil: ["#2a0603", "rgba(255,120,104,0.94)"], anon: ["#1a0b33", "rgba(201,162,255,0.94)"] };
-const PF = ["hex", "call", "az", "el", "az2", "el2", "dist_km", "alt_ft", "gs_kt", "kind", "cat", "src", "squawk", "track", "vrate_fpm"];
+const PLANE_COL = { plane: new THREE.Color("#8dffb0"), mil: new THREE.Color("#ff6a5c"), anon: new THREE.Color("#c9a2ff"), heli: new THREE.Color("#ffd84d") };
+const PLANE_LABEL = { plane: ["#06210f", "rgba(141,255,176,0.92)"], mil: ["#2a0603", "rgba(255,120,104,0.94)"], anon: ["#1a0b33", "rgba(201,162,255,0.94)"], heli: ["#2b2000", "rgba(255,216,77,0.95)"] };
+const PF = ["hex", "call", "az", "el", "az2", "el2", "dist_km", "alt_ft", "gs_kt", "kind", "cat", "src", "squawk", "track", "vrate_fpm", "ground_km", "heli", "reg", "model", "owner", "why"];
 const PLANE_LEAD = 15;
 const PLANES = new Map();
 const V3b = new THREE.Vector3();
+// What to show: everything in range, or one kind (Explore > Above me).
+const PLANE_FILTERS = {
+  all: ["All in range", () => true],
+  above: ["Above me", (o) => o.ground_km <= (S.frame?.planes_rx?.above_km || 5)],
+  heli: ["Helicopters", (o) => !!o.heli],
+  mil: ["Military", (o) => o.kind === "mil"],
+  anon: ["Unidentified", (o) => o.kind === "anon"],
+};
+S.planeFilter = "all";
+const planeShown = (o) => PLANE_FILTERS[S.planeFilter][1](o);
+const planeLook = (o) => (o.kind === "plane" && o.heli ? "heli" : o.kind);      // military and unidentified keep their colour
+const planeIcon = (o) => (o.heli ? "🚁" : "✈");
+function setPlaneFilter(f) {
+  S.planeFilter = PLANE_FILTERS[f] ? f : "all";
+  if (f !== "all") { S.layers.planes = true; $("chk-planes").checked = true; }
+  if (S.pinnedPlane && PLANES.has(S.pinnedPlane) && !planeShown(PLANES.get(S.pinnedPlane))) { S.pinnedPlane = null; tip.classList.add("hidden"); }
+  planeLabelAt = 0;
+  planeChip();
+}
+function planeChip() {               // the filter stays on after the panel closes: say so, one tap to undo
+  const c = $("plane-chip"), on = S.planeFilter !== "all" && !S.preview;
+  c.classList.toggle("hidden", !on);
+  if (on) { const n = [...PLANES.values()].filter(planeShown).length, h = `<b>${PLANE_FILTERS[S.planeFilter][0]}</b> ${n} ✕`; if (c.innerHTML !== h) c.innerHTML = h; }
+}
+$("plane-chip").addEventListener("click", () => { setPlaneFilter("all"); EX.syncAbove?.(); });
 function updatePlanes(list, t) {
   const seen = new Set();
   for (const row of list || []) {
     const a = {}; PF.forEach((k, i) => { a[k] = row[i]; });
+    a.heli ??= a.cat === "A7" ? 1 : 0; a.ground_km ??= a.dist_km * Math.cos(a.el * Math.PI / 180);      // the demo, or an older server
     seen.add(a.hex);
     const p0 = azel(a.az, a.el), p2 = azel(a.az2, a.el2);
     let o = PLANES.get(a.hex);
@@ -882,13 +908,14 @@ function updatePlanes(list, t) {
     Object.assign(o, a, { p0, p2, t });
   }
   for (const [hex, o] of PLANES) if (!seen.has(hex)) dropPlane(hex, o);
+  planeChip();
 }
 function dropPlane(hex, o) {
   if (o.sprite) { scene.remove(o.sprite); LABELS.splice(LABELS.indexOf(o.sprite), 1); o.sprite.material.map?.dispose(); o.sprite.material.dispose(); }
   PLANES.delete(hex);
   if (S.pinnedPlane === hex) { S.pinnedPlane = null; tip.classList.add("hidden"); }
 }
-const planeName = (o) => o.call || (o.kind === "anon" ? "Anonymous" : o.hex.toUpperCase());
+const planeName = (o) => o.call || o.reg || (o.kind === "anon" ? "Unidentified" : o.hex.toUpperCase());
 let planeLabelAt = 0;
 function renderPlanes(dt, nowMs) {
   if (!G.planes) { G.planes = pointsLayer(500, 2.7, 1); G.planeTrails = linesLayer(1500); scene.add(G.planes, G.planeTrails); }
@@ -896,10 +923,11 @@ function renderPlanes(dt, nowMs) {
   G.planes.visible = G.planeTrails.visible = on;
   const w = wBegin(G.planes), tl = wBegin(G.planeTrails), k = 1 - Math.exp(-dt / 0.6), tnow = nowServer();
   for (const o of PLANES.values()) {
+    if (!planeShown(o)) continue;
     const f = Math.max(0, Math.min(1.5, (tnow - o.t) / PLANE_LEAD));
     V3b.copy(o.p2).sub(o.p0).multiplyScalar(f).add(o.p0).setLength(R);
     o.disp.lerp(V3b, k);
-    const c = PLANE_COL[o.kind] || PLANE_COL.plane, pin = S.pinnedPlane === o.hex;
+    const c = PLANE_COL[planeLook(o)] || PLANE_COL.plane, pin = S.pinnedPlane === o.hex;
     const strobe = (nowMs + o.phase) % 1300 < 90 ? 1.9 : 1, b = (pin ? 1.7 : 1.05) * strobe;
     wPush(w, o.disp.x, o.disp.y, o.disp.z, Math.min(1, c.r * b), Math.min(1, c.g * b), Math.min(1, c.b * b));
     // a short fading wake behind it, along its track
@@ -912,14 +940,15 @@ function renderPlanes(dt, nowMs) {
     if (o.sprite) o.sprite.position.copy(o.disp);
   }
   wEnd(G.planes); wEnd(G.planeTrails);
-  if (nowMs - planeLabelAt < 500) return;          // name the 6 highest (and the one you tapped)
+  if (nowMs - planeLabelAt < 500) return;          // name helicopters close by, the 6 highest (and the one you tapped)
   planeLabelAt = nowMs;
-  const top = new Set(on && S.layers.labels ? [...PLANES.values()].filter((o) => o.el >= 4).sort((a, b) => b.el - a.el).slice(0, 6).map((o) => o.hex) : []);
+  const top = new Set(on && S.layers.labels ? [...PLANES.values()].filter((o) => planeShown(o) && (o.el >= 4 || (o.heli && o.ground_km < 15) || S.planeFilter !== "all"))
+    .sort((a, b) => (b.heli && b.ground_km < 15) - (a.heli && a.ground_km < 15) || b.el - a.el).slice(0, 6).map((o) => o.hex) : []);
   if (S.pinnedPlane && on) top.add(S.pinnedPlane);
   for (const o of PLANES.values()) {
     if (top.has(o.hex) && !o.sprite) {
-      const [fg, bg] = PLANE_LABEL[o.kind] || PLANE_LABEL.plane;
-      o.sprite = makeLabel(`✈ ${planeName(o)}`, { color: fg, bg, px: 10, weight: 700, anchorY: -0.6 });
+      const [fg, bg] = PLANE_LABEL[planeLook(o)] || PLANE_LABEL.plane;
+      o.sprite = makeLabel(`${planeIcon(o)} ${planeName(o)}`, { color: fg, bg, px: 10, weight: 700, anchorY: -0.6 });
       o.sprite.position.copy(o.disp); scene.add(o.sprite);
     }
     if (o.sprite) o.sprite.visible = top.has(o.hex);
@@ -932,6 +961,7 @@ function pickPlane(ev) {
   const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
   let best = null, bd = pickRadius(ev);
   for (const o of PLANES.values()) {
+    if (!planeShown(o)) continue;
     V3.copy(o.disp).project(camera);
     if (V3.z > 1) continue;
     const d = Math.hypot((V3.x + 1) / 2 * r.width - x, (1 - V3.y) / 2 * r.height - y);
@@ -942,13 +972,16 @@ function pickPlane(ev) {
 }
 const SQUAWK = { 7700: "EMERGENCY (squawking 7700)", 7600: "lost radio (squawking 7600)", 7500: "hijack code (squawking 7500)" };
 function planeHTML(o) {
-  const tags = [o.kind === "mil" && "MILITARY", o.kind === "anon" && "ANONYMOUS", o.cat === "A7" && "HELICOPTER", o.cat === "B6" && "DRONE"].filter(Boolean);
+  const tags = [o.kind === "mil" && "MILITARY", o.kind === "anon" && "UNIDENTIFIED", o.heli && "HELICOPTER", o.cat === "B6" && "DRONE"].filter(Boolean);
   const climb = o.vrate_fpm > 300 ? " ↑ climbing" : o.vrate_fpm < -300 ? " ↓ descending" : "";
   const src = { mlat: "Position worked out from receiver timing (it doesn't send one itself).", tisb: "Position relayed from FAA radar: often a plane without ADS-B.",
     uat: "Heard on 978 MHz, the small-plane band." }[o.src];
-  const why = o.kind === "anon" ? "It hides its identity (privacy address or no ICAO address), so flight-tracking sites can't name it." :
+  const why = o.why === "ladd" ? "Its owner asked flight-tracking sites to hide it." : o.why === "pia" ? "It uses a temporary privacy address, so nobody can look up who it is." :
+    o.kind === "anon" ? "It hides its identity (privacy address or no ICAO address), so flight-tracking sites can't name it." :
     o.kind === "mil" ? "A military transponder address." : "";
-  return `<b>✈ ${esc(planeName(o))}</b>${tags.map((t) => ` <span class="tag ptag p-${o.kind}">${t}</span>`).join("")}<br>` +
+  const who = [o.model, o.reg && o.reg !== planeName(o) && o.reg, o.owner].filter(Boolean).map(esc).join(" · ");
+  return `<b>${planeIcon(o)} ${esc(planeName(o))}</b>${tags.map((t) => ` <span class="tag ptag p-${planeLook(o)}">${t}</span>`).join("")}<br>` +
+    (who ? `${who}<br>` : "") +
     `${o.alt_ft.toLocaleString()} ft up${climb} · ${o.dist_km < 10 ? o.dist_km.toFixed(1) : Math.round(o.dist_km)} km away, toward the ${compass(o.az)}<br>` +
     (o.gs_kt ? `${o.gs_kt} knots${o.track != null ? `, heading ${compass(o.track)}` : ""}<br>` : "") +
     (SQUAWK[o.squawk] ? `<span class="tag p-mil">${SQUAWK[o.squawk]}</span><br>` : "") +
@@ -962,10 +995,13 @@ function showPlaneTip(hex, x, y, touch) {
 function planesNote() {
   const rx = S.frame?.planes_rx, el = $("planes-note");
   if (!el) return;
-  el.textContent = !rx || rx.state === "none" ? "Needs a USB ADS-B receiver plugged into the Mac (about $35). Nothing is looked up online."
+  el.textContent = !rx || rx.state === "none" ? NO_PLANES
+    : rx.state === "waiting" || rx.state === "offline" ? planesWait(rx)
     : rx.state === "quiet" ? `Receiver on; no planes with a position in range right now${rx.heard ? ` (${rx.heard} heard)` : ""}.`
-    : `${rx.count} in range${rx.demo ? " (demo)" : ""}. Green: airliners and private planes · red: military · purple: anonymous.`;
+    : `${rx.count} in range${rx.demo ? " (demo)" : ""}. Green: airliners and private planes · red: military · purple: unidentified · yellow: helicopters.${rx.via === "adsb.fi" ? " From adsb.fi." : ""}`;
 }
+const NO_PLANES = window.__skyDemo ? "The live demo doesn't include aircraft. With your own Sky Dome server, planes and helicopters near you show up here." : "Needs a USB ADS-B receiver plugged into the Mac (about $35), or PLANES_ONLINE=1 in its .env to ask adsb.fi, a free online feed, about your area (rounded to 10 km).";
+const planesWait = (rx) => (rx.state === "offline" ? "The online aircraft feed isn't answering right now. Trying again shortly." : "Asking adsb.fi what's around you…");
 let geoFlash = 0;
 function flashGeo(nowMs) {           // the lesson's "show me": pulse the TV-satellite belt for a few seconds
   if (!G.geo || !geoFlash) return;
@@ -1007,8 +1043,8 @@ function act(name, arg) {
   else if (name === "planes") {
     setCam("orbit"); setView("sky"); S.layers.planes = true; $("chk-planes").checked = true;
     const rx = S.frame?.planes_rx;
-    toast(!rx || rx.state === "none" ? "<b>Airplanes</b> show up once a USB ADS-B receiver (about $35) is plugged into the Mac. Nothing is looked up online."
-      : `<b>${rx.count} airplanes</b> in range. Green: airliners and private planes · red: military · purple: anonymous. Tap one for its altitude and speed.`, 11000);
+    toast(!rx || rx.state === "none" ? `<b>No aircraft yet.</b> ${NO_PLANES}` : rx.state === "waiting" || rx.state === "offline" ? planesWait(rx)
+      : `<b>${rx.count} airplanes</b> in range. Green: airliners and private planes · red: military · purple: unidentified · yellow: helicopters. Tap one for its altitude and speed.`, 11000);
   }
   else if (name === "tab") EX.open(arg);
   else if (name === "geo") {
@@ -1405,21 +1441,22 @@ function frameOnce(nowMs) {
 function loop(now) { frameOnce(now); requestAnimationFrame(loop); }
 
 buildStatic();
-EX = initExplore({ THREE, S, G, scene, camera, controls, renderer, R, azel, fatLine, makeLabel, setLabel, pointsLayer,
+EX = initExplore({ PLANES, PLANE_FILTERS, setPlaneFilter, planeName, planeIcon, planeLook, pinPlane, planesWait, NO_PLANES, setCam, THREE, S, G, scene, camera, controls, renderer, R, azel, fatLine, makeLabel, setLabel, pointsLayer,
   wBegin, wPush, wEnd, $, esc, compass, FAT, LABELS, DISH_TOP, BEAM_FROM, setView, scaleLabel, declutter, act: (n, a) => act(n, a) });
 GAME = initGame({ S, $, esc, now: nowServer, slotLeft, compass });
 GLOBE = initGlobe({ THREE, OrbitControls, renderer, canvas, S, $, esc, compass, now: nowServer, onClose: () => setCam("orbit") });
 $("explore-btn").addEventListener("click", () => { if (GLOBE.on) setCam("orbit"); FIND.close(); });
+function pinPlane(hex) {
+  const o = PLANES.get(hex);
+  if (!o) return;
+  if (S.view === "storm") setView("sky");
+  if (!S.layers.planes) { S.layers.planes = true; $("chk-planes").checked = true; }
+  const v = o.disp.clone().project(camera);
+  S.pinned = null; S.pinnedPlane = hex; S.hover = null;
+  showPlaneTip(hex, (v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, true);
+}
 FIND = initFind({ S, $, esc, compass, GLOBE, OTHERS, PLANES, setCam,
-  pinPlane: (hex) => {
-    const o = PLANES.get(hex);
-    if (!o) return;
-    if (S.view === "storm") setView("sky");
-    if (!S.layers.planes) { S.layers.planes = true; $("chk-planes").checked = true; }
-    const v = o.disp.clone().project(camera);
-    S.pinned = null; S.pinnedPlane = hex; S.hover = null;
-    showPlaneTip(hex, (v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, true);
-  },
+  pinPlane: (hex) => { const o = PLANES.get(hex); if (o && !planeShown(o)) setPlaneFilter("all"); pinPlane(hex); },
   pinSat: (id) => {         // pick a satellite on the dome as if it had been tapped
     const o = S.sats.get(id);
     if (!o) return;

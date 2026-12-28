@@ -106,6 +106,7 @@
   <nav class="pills small ex-tabs" id="ex-tabs">
     <button data-tab="all" class="on">All</button>
     <button data-tab="tonight">Tonight</button>
+    <button data-tab="above">Above me</button>
     <button data-tab="learn">Learn</button>
     <button data-tab="skyline">Trees &amp; roof</button>
     <button data-tab="day">Dish's day</button>
@@ -161,7 +162,7 @@
   <label class="row"><input type="checkbox" id="chk-labels" checked> Satellite labels</label>
   <label class="row"><input type="checkbox" id="chk-places" checked> Places on the ground</label>
   <label class="row"><input type="checkbox" id="chk-others" checked> Space stations, Kuiper, OneWeb</label>
-  <label class="row"><input type="checkbox" id="chk-planes" checked> Airplanes</label>
+  <label class="row"><input type="checkbox" id="chk-planes" checked> Airplanes and helicopters</label>
   <p class="dim tiny" id="planes-note"></p>
   <label class="row"><input type="checkbox" id="chk-spin" checked> Slowly turn when idle</label>
 </div>
@@ -191,6 +192,7 @@
 <section id="game" class="panel hidden" aria-label="Guess the next satellite"></section>
 <div id="toast" class="panel hidden" role="status"></div>
 <div id="tooltip" class="panel hidden"></div>
+<button id="plane-chip" class="panel hidden" aria-label="Showing only some aircraft. Show all"></button>
 <button id="later-chip" class="panel hidden" aria-label="Showing the sky later. Back to now"></button>
 <div id="redlight" aria-hidden="true"></div>
 <div id="legend" class="dim tiny"></div>
