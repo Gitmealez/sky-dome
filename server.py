@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import dish, feeds, fleet, insights, others, passes, planes, radar, relay
+from backend import dish, feedback, feeds, fleet, insights, others, passes, planes, radar, relay
 from backend.alerts import Alerts
 from backend.push import Push
 from backend.config import DATA, WEB, settings
@@ -76,6 +76,7 @@ class State:
         self.fleet_mtime = 0.0
         self.planes = planes.from_env(settings.lat, settings.lon, settings.alt_m)   # USB ADS-B receiver, if any
         self.relay = relay.from_env(settings.lat, settings.lon)   # public live-demo feed, off unless .env sets it
+        self.feedback = feedback.from_env()     # app feedback waiting on the relay (same RELAY_URL/RELAY_KEY)
         self.others = others.Others()           # stations, Hubble, Kuiper, OneWeb: never in self.orb (the lock matcher's)
         self.others_visible: list[dict] = []
         self.others_json: bytes | None = None
@@ -378,6 +379,16 @@ async def feeds_refresher() -> None:
         await asyncio.sleep(600)
 
 
+async def feedback_collector() -> None:
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await asyncio.to_thread(S.feedback.poll)
+        except Exception as exc:
+            print("[feedback] poll failed:", exc)
+        await asyncio.sleep(feedback.POLL_EVERY_S)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await asyncio.to_thread(S.orb.load, True)
@@ -385,6 +396,8 @@ async def lifespan(app: FastAPI):
              asyncio.create_task(cells_saver()), asyncio.create_task(auto_resetter()),
              asyncio.create_task(tonight_refresher()), asyncio.create_task(alert_checker()),
              asyncio.create_task(feeds_refresher())]
+    if S.feedback:
+        tasks.append(asyncio.create_task(feedback_collector()))
     yield
     for t in tasks:
         t.cancel()
@@ -421,6 +434,7 @@ def health():
         "baseline": S.storm.status(),
         "planes": S.planes.status(),
         "relay": S.relay.status() if S.relay else {"on": False},
+        "feedback": S.feedback.status() if S.feedback else {"on": False},
         "map_events_total": S.sky.total_events,
         "map_observed_now": int((S.sky.snr >= 0).sum()) if S.sky.snr is not None else None,
         "map_resets": S.map_resets[-5:],

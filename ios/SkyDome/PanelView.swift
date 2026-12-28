@@ -8,6 +8,9 @@ struct PanelView: View {
     @State private var error: String?
     @State private var showManual = false
     @State private var confirmForget = false
+    @State private var showFeedback = false
+    @Environment(\.openURL) private var openURL
+    static let writeReview = URL(string: "https://apps.apple.com/app/id6846588507?action=write-review")!
 
     var body: some View {
         NavigationStack {
@@ -61,6 +64,17 @@ struct PanelView: View {
                     Text("To pair again: on the Mac running Sky Dome, open its page, tap ⚙, then Show pairing code, and scan it with the Camera app. Away from home, keep Tailscale connected on this iPhone.")
                 }
                 }
+                Section {
+                    Button { showFeedback = true } label: { Label("Send feedback", systemImage: "envelope") }
+                    Button { openURL(Self.writeReview) } label: { Label("Rate Sky Dome", systemImage: "star") }
+                    Button { openURL(FeedbackView.githubIssues) } label: {
+                        Label("Report on GitHub", systemImage: "arrow.up.right.square")
+                    }
+                } header: {
+                    Text("Help and feedback")
+                } footer: {
+                    Text("Found a bug or have an idea? Send it straight to the developer, no account needed.")
+                }
             }
             .navigationTitle("Sky Dome")
             .navigationBarTitleDisplayMode(.inline)
@@ -73,6 +87,7 @@ struct PanelView: View {
                 }
             }
             .sheet(isPresented: $showManual) { ManualEntryView() }
+            .sheet(isPresented: $showFeedback) { FeedbackView() }
             .confirmationDialog("Forget this dome?", isPresented: $confirmForget, titleVisibility: .visible) {
                 Button("Forget", role: .destructive) { store.forget(); dismiss() }
             } message: {
@@ -158,6 +173,7 @@ struct ManualEntryView: View {
 struct PairingIntroView: View {
     @Environment(DomeStore.self) private var store
     @State private var showManual = false
+    @State private var showFeedback = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -177,12 +193,16 @@ struct PairingIntroView: View {
             .buttonStyle(.borderedProminent).tint(.cyan).foregroundStyle(.black).controlSize(.large)
             Text("No dish here? The demo shows the developer's dish live, or a made-up one, with the real satellites overhead.")
                 .font(.footnote).foregroundStyle(.secondary)
-            Button("Enter server and key manually") { showManual = true }
-                .font(.footnote).tint(.cyan)
+            HStack(spacing: 18) {
+                Button("Enter server and key manually") { showManual = true }
+                Button("Stuck? Send feedback") { showFeedback = true }
+            }
+            .font(.footnote).tint(.cyan)
         }
         .padding(28)
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $showManual) { ManualEntryView() }
+        .sheet(isPresented: $showFeedback) { FeedbackView() }
     }
 
     private func step(_ n: Int, _ text: String) -> some View {

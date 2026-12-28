@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 struct ContentView: View {
@@ -5,6 +6,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var phase
     @State private var loadState: LoadState = .loading
     @State private var showPanel = false
+    @Environment(\.requestReview) private var requestReview
     private var native: SkyNative { SkyNative.shared }
 
     var body: some View {
@@ -57,6 +59,20 @@ struct ContentView: View {
         .task {
             native.store = store
             await native.refreshPushIfAllowed()
+        }
+        // Count time with the sky on screen (not in Sky Finder, no sheet, app in front); ask for a rating when due.
+        .task(id: loadState == .ready && !native.arActive && !showPanel && phase == .active) {
+            guard loadState == .ready, !native.arActive, !showPanel, phase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if Task.isCancelled { break }
+                ReviewPrompt.addUse(seconds: 30)
+                if ReviewPrompt.due {
+                    ReviewPrompt.markAsked()
+                    requestReview()
+                    break
+                }
+            }
         }
     }
 

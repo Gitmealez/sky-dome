@@ -1,0 +1,37 @@
+name: Bug report
+description: Something in Sky Dome doesn't work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for taking the time. Please don't post your exact location, server address, key or pairing code here: this page is public."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: "1. Open the demo\n2. Tap ✦ Explore → Tonight\n3. ..."
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [iPhone app (demo), iPhone app (my own dish), Web page on the Mac, Server / setup]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version and iPhone
+      description: "In the app: antenna button → Send feedback shows both."
+      placeholder: "1.3, iPhone 17 Pro, iOS 26.2"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or logs
+      description: Anything else that helps. Crop out your location.

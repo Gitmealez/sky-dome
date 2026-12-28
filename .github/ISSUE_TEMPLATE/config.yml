@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Send feedback privately from the app
+    url: https://gitmealez.github.io/sky-dome/
+    about: "No GitHub account needed: in Sky Dome, tap the antenna button, then Send feedback."

@@ -1,7 +1,7 @@
 # App Store listing (Sky Dome 1.0)
 
 **Subtitle:** Live satellites over your dish
-**Category:** Utilities (secondary: Education) · **Price:** Free · **Age:** 4+ · **Privacy:** Data Not Collected
+**Category:** Utilities (secondary: Education) · **Price:** Free · **Age:** 4+ · **Privacy:** from 1.3: Customer Support, Email Address, Other Diagnostic Data (feedback form only; App Functionality; linked; no tracking)
 **Support URL:** https://gitmealez.github.io/sky-dome/
 **Marketing URL:** https://github.com/Gitmealez/sky-dome
 **Privacy Policy URL:** https://gitmealez.github.io/sky-dome/privacy.html

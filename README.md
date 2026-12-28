@@ -11,7 +11,7 @@ trademark of SpaceX.
 
 - [Privacy](https://gitmealez.github.io/sky-dome/privacy.html): no accounts, no analytics; everything stays
   on your Mac and your phone.
-- Questions and bugs: [open an issue](https://github.com/Gitmealez/sky-dome/issues).
+- Questions, bugs and ideas: in the app, tap the antenna button, then **Send feedback** (no account needed), or [open an issue](https://github.com/Gitmealez/sky-dome/issues/new/choose).
 
 ## Quick start
 

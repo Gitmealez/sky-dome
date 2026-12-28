@@ -1,0 +1,16 @@
+name: Feature request
+description: An idea that would make Sky Dome better
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like Sky Dome to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it would help
+      description: What are you trying to see or do today that's hard?
