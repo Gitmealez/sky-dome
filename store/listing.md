@@ -5,7 +5,7 @@
 **Support URL:** https://gitmealez.github.io/sky-dome/
 **Marketing URL:** https://github.com/Gitmealez/sky-dome
 **Privacy Policy URL:** https://gitmealez.github.io/sky-dome/privacy.html
-**Copyright:** 2026 Otniel Gonzalez
+**Copyright:** 2026 Otniel Gonzalez (unchanged; the seller name too)
 
 ## Promotional text
 
@@ -47,6 +47,8 @@ Hold your phone up to see the satellites, your dish's beam and the blocked sky d
 
 PRIVATE BY DESIGN
 No account, no ads, no tracking. Your dish data stays on your Mac, and the app reaches it over your own private Tailscale network.
+
+Made by Hexxed (hexxed.us).
 
 Sky Dome is an independent project, not affiliated with or endorsed by SpaceX or Starlink. Starlink is a trademark of SpaceX.
 ```

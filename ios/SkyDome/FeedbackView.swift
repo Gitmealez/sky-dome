@@ -70,7 +70,7 @@ struct FeedbackView: View {
                 Text(kind == "bug" ? "What happened?" : kind == "idea" ? "Your idea" : "Your message")
             } footer: {
                 Text("\(text.count) / \(Self.maxText)")
-                    .foregroundStyle(text.count > Self.maxText ? Color.orange : Color.secondary)
+                    .foregroundStyle(text.count > Self.maxText ? Color.caution : Color.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             Section {
@@ -80,7 +80,7 @@ struct FeedbackView: View {
             } footer: {
                 Text(emailOK ? "Only if you'd like a reply. It's used for nothing else."
                              : "That doesn't look like an email address.")
-                    .foregroundStyle(emailOK ? Color.secondary : Color.orange)
+                    .foregroundStyle(emailOK ? Color.secondary : Color.caution)
             }
             Section {
                 ForEach(Self.details(mode: mode), id: \.0) { row in
@@ -99,7 +99,7 @@ struct FeedbackView: View {
                 }
             }
             if let problem {
-                Section { Text(problem).foregroundStyle(.orange) }
+                Section { Text(problem).foregroundStyle(Color.caution) }
             }
             Section {
                 Button { openURL(Self.githubIssues) } label: {
@@ -114,13 +114,13 @@ struct FeedbackView: View {
 
     private var thanks: some View {
         VStack(spacing: 14) {
-            Image(systemName: "checkmark.circle").font(.system(size: 44)).foregroundStyle(.cyan)
+            Image(systemName: "checkmark.circle").font(.system(size: 44)).foregroundStyle(Color.copper)
             Text("Sent").font(.title2.monospaced().weight(.semibold))
             Text(email.isEmpty ? "The developer reads every message."
                                : "The developer reads every message and will reply by email if there's something to say.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Done") { dismiss() }
-                .buttonStyle(.borderedProminent).tint(.cyan).foregroundStyle(.black).padding(.top, 6)
+                .buttonStyle(.borderedProminent).tint(.copper).foregroundStyle(Color.onCopper).padding(.top, 6)
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

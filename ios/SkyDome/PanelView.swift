@@ -11,6 +11,7 @@ struct PanelView: View {
     @State private var showFeedback = false
     @Environment(\.openURL) private var openURL
     static let writeReview = URL(string: "https://apps.apple.com/app/id6846588507?action=write-review")!
+    static let hexxed = URL(string: "https://hexxed.us")!
 
     var body: some View {
         NavigationStack {
@@ -38,7 +39,7 @@ struct PanelView: View {
                         }
                         if let e = h.lastError { row("Last error", e, ok: false) }
                     } else if let error {
-                        Text(error).font(.footnote).foregroundStyle(.orange)
+                        Text(error).font(.footnote).foregroundStyle(Color.caution)
                     } else {
                         HStack { ProgressView(); Text("Checking…").foregroundStyle(.secondary) }
                     }
@@ -70,6 +71,7 @@ struct PanelView: View {
                     Button { openURL(FeedbackView.githubIssues) } label: {
                         Label("Report on GitHub", systemImage: "arrow.up.right.square")
                     }
+                    Button { openURL(Self.hexxed) } label: { Label("Made by Hexxed", systemImage: "hexagon") }
                 } header: {
                     Text("Help and feedback")
                 } footer: {
@@ -113,7 +115,7 @@ struct PanelView: View {
             Spacer()
             Text(value)
                 .font(.callout.monospaced())
-                .foregroundStyle(ok == false ? .orange : (ok == true ? .cyan : .primary))
+                .foregroundStyle(ok == false ? .caution : (ok == true ? .live : .primary))
                 .multilineTextAlignment(.trailing)
         }
     }
@@ -140,7 +142,7 @@ struct ManualEntryView: View {
                     }
                 } footer: {
                     Text(problem ?? "The address must start with https://. The key is SKY_TOKEN from the project's .env on the Mac.")
-                        .foregroundStyle(problem == nil ? Color.secondary : Color.orange)
+                        .foregroundStyle(problem == nil ? Color.secondary : Color.caution)
                 }
             }
             .navigationTitle("Connect manually")
@@ -178,7 +180,7 @@ struct PairingIntroView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             Spacer()
-            Image(systemName: "circle.dotted.and.circle").font(.system(size: 44)).foregroundStyle(.cyan)
+            Image(systemName: "circle.dotted.and.circle").font(.system(size: 44)).foregroundStyle(Color.copper)
             Text("Sky Dome").font(.largeTitle.monospaced().weight(.semibold))
             Text("Your dish's live sky, from anywhere.").foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 14) {
@@ -190,14 +192,14 @@ struct PairingIntroView: View {
             Button { store.startDemo() } label: {
                 Label("Try the demo", systemImage: "sparkles").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).tint(.cyan).foregroundStyle(.black).controlSize(.large)
+            .buttonStyle(.borderedProminent).tint(.copper).foregroundStyle(Color.onCopper).controlSize(.large)
             Text("No dish here? The demo shows the developer's dish live, or a made-up one, with the real satellites overhead.")
                 .font(.footnote).foregroundStyle(.secondary)
             HStack(spacing: 18) {
                 Button("Enter server and key manually") { showManual = true }
                 Button("Stuck? Send feedback") { showFeedback = true }
             }
-            .font(.footnote).tint(.cyan)
+            .font(.footnote).tint(.copper)
         }
         .padding(28)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -207,7 +209,7 @@ struct PairingIntroView: View {
 
     private func step(_ n: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(n)").font(.headline.monospaced()).foregroundStyle(.cyan)
+            Text("\(n)").font(.headline.monospaced()).foregroundStyle(Color.copper)
             Text(text)
         }
     }

@@ -8,8 +8,8 @@
 import { Fleet, gmst, sunECI, latLonOf, RE, D2R, R2D } from "./orbit.js";
 
 const STAGE_NAME = { working: "Working", climbing: "New, climbing", retiring: "Being lowered", coming_down: "Coming down", off_shell: "Between shells" };
-const STAGE_COL = { working: "#9fbcd6", climbing: "#5cff9d", retiring: "#ffb547", coming_down: "#ff4d6a", off_shell: "#7d8796" };
-const SHELL_COL = ["#8fa8ff", "#c79bff", "#ff7ccc", "#4fdcff", "#ffd36e", "#7dffa8", "#ff9f6e", "#b8ff6e"];
+const STAGE_COL = { working: "#b9c0c6", climbing: "#6ec1ff", retiring: "#ffc94d", coming_down: "#ff4d6a", off_shell: "#7d858c" };
+const SHELL_COL = ["#8fa8ff", "#c79bff", "#ff7ccc", "#5aa9e6", "#ffd36e", "#4fc3b0", "#ff7a5c", "#c6d65a"];
 const AGE_STOPS = ["#5b3cc4", "#b04bd6", "#ff6f91", "#ffb36b", "#fff2a0"];
 const AU = 149597871, MOON = 384400;
 
@@ -22,13 +22,14 @@ export function initGlobe(K) {
   const ctl = new OrbitControls(cam, canvas);
   Object.assign(ctl, { enabled: false, enablePan: false, enableDamping: true, dampingFactor: 0.08, minDistance: 1.18, maxDistance: 16, rotateSpeed: 0.45, zoomSpeed: 0.8 });
   const V = new THREE.Vector3(), V2 = new THREE.Vector3(), C = new THREE.Color();
+  const LIVE = new THREE.Color("#3dff7c"), PICK = new THREE.Color("#f0bd94");      // the satellite your dish is on; the one you tapped
   
   // ------------------------------------------------------------- Earth: a painted map on a sphere
   const W = 2048, H = 1024;
   const tc = document.createElement("canvas"); tc.width = W; tc.height = H;
   const tx = tc.getContext("2d");
-  tx.fillStyle = "#081627"; tx.fillRect(0, 0, W, H);
-  tx.strokeStyle = "rgba(120,160,210,0.10)"; tx.lineWidth = 1;
+  tx.fillStyle = "#0c0e10"; tx.fillRect(0, 0, W, H);
+  tx.strokeStyle = "rgba(166,172,178,0.10)"; tx.lineWidth = 1;
   for (let lon = -180; lon <= 180; lon += 30) { tx.beginPath(); tx.moveTo((lon + 180) / 360 * W, 0); tx.lineTo((lon + 180) / 360 * W, H); tx.stroke(); }
   for (let lat = -60; lat <= 60; lat += 30) { tx.beginPath(); tx.moveTo(0, (90 - lat) / 180 * H); tx.lineTo(W, (90 - lat) / 180 * H); tx.stroke(); }
   const earthTex = new THREE.CanvasTexture(tc);
@@ -39,20 +40,20 @@ export function initGlobe(K) {
     fragmentShader: `uniform sampler2D map; uniform vec3 sun; varying vec2 vUv; varying vec3 vN;
       void main(){ vec3 c = texture2D(map, vUv).rgb; float d = dot(normalize(vN), sun);
         float day = smoothstep(-0.10, 0.20, d);
-        gl_FragColor = vec4(c * (0.45 + 0.85 * day) + vec3(0.015, 0.04, 0.08) * day, 1.0); }`,
+        gl_FragColor = vec4(c * (0.45 + 0.85 * day) + vec3(0.03, 0.031, 0.033) * day, 1.0); }`,
   });
   const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 64), earthMat);
   scene.add(earth);
   scene.add(new THREE.Mesh(new THREE.SphereGeometry(1.035, 96, 48), new THREE.ShaderMaterial({
     side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: "varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: "varying vec3 vN; void main(){ float k = clamp(-vN.z / 0.26, 0.0, 1.0); gl_FragColor = vec4(0.30, 0.62, 1.0, 1.0) * pow(k, 1.6) * 0.8; }",
+    fragmentShader: "varying vec3 vN; void main(){ float k = clamp(-vN.z / 0.26, 0.0, 1.0); gl_FragColor = vec4(0.88, 0.58, 0.35, 1.0) * pow(k, 1.6) * 0.55; }",
   })));
   { // stars
     const n = 1800, p = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { V.randomDirection().multiplyScalar(80); p.set([V.x, V.y, V.z], i * 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3));
-    scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x8394a8, size: 1.1, sizeAttenuation: false })));
+    scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x8d949b, size: 1.1, sizeAttenuation: false })));
   }
 
   // countries: paint the map, and keep the outlines for "over Portugal" lookups
@@ -86,7 +87,7 @@ export function initGlobe(K) {
   }
   function paintMap(topo) {
     const arcs = decodeArcs(topo), X = (lo) => (lo + 180) / 360 * W, Y = (la) => (90 - la) / 180 * H;
-    tx.fillStyle = "#17304a"; tx.strokeStyle = "rgba(150,185,220,0.42)"; tx.lineWidth = 1.1; tx.lineJoin = "round";
+    tx.fillStyle = "#2a2f34"; tx.strokeStyle = "rgba(190,196,202,0.42)"; tx.lineWidth = 1.1; tx.lineJoin = "round";
     for (const geo of topo.objects.countries.geometries) {
       const polys = geo.type === "Polygon" ? [geo.arcs] : geo.type === "MultiPolygon" ? geo.arcs : [];
       const rings = polys.flatMap((poly) => poly.map((r) => ringPts(arcs, r)));
@@ -137,9 +138,9 @@ export function initGlobe(K) {
   hi.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
   hi.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(6), 3));
   hi.renderOrder = 3; scene.add(hi);
-  // the satellites of one launch, when a lesson or the legend picks it: bigger yellow dots
+  // the satellites of one launch, when a lesson or the legend picks it: bigger copper dots
   const LP_MAX = 200;
-  const lp = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, color: 0xffe27a, map: dotTex, alphaTest: 0.35, transparent: true, depthWrite: false }));
+  const lp = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, color: 0xf0bd94, map: dotTex, alphaTest: 0.35, transparent: true, depthWrite: false }));
   lp.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(LP_MAX * 3), 3).setUsage(THREE.DynamicDrawUsage));
   lp.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.5);
   lp.renderOrder = 2; lp.visible = false; scene.add(lp);
@@ -148,7 +149,7 @@ export function initGlobe(K) {
     const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
     l.visible = false; scene.add(l); return l;
   };
-  const ringLine = line(129, 0x7fe9ff, 0.55), trackLine = line(97, 0xffe27a, 0.85), beam = line(2, 0x3ee6ff, 0.95), skyRing = line(129, 0x3ee6ff, 0.6);
+  const ringLine = line(129, 0xc9ced2, 0.55), trackLine = line(97, 0xf0bd94, 0.9), beam = line(2, 0x3dff7c, 0.95), skyRing = line(129, 0xe0935a, 0.75);
   const you = new THREE.Vector3();
   function setLine(l, arr) {
     const a = l.geometry.attributes.position;
@@ -213,7 +214,7 @@ export function initGlobe(K) {
   }
   function colorOf(i) {
     const E = G.E;
-    if (G.mode === "shell") return E.shell[i] >= 0 ? C.set(SHELL_COL[E.shell[i] % SHELL_COL.length]) : C.set("#5d6876");
+    if (G.mode === "shell") return E.shell[i] >= 0 ? C.set(SHELL_COL[E.shell[i] % SHELL_COL.length]) : C.set("#6d747a");
     if (G.mode === "stage") return C.set(STAGE_COL[E.stages[E.stage[i]]] || "#888");
     const y = G.year[i];
     if (!Number.isFinite(y)) return C.set("#666");
@@ -226,7 +227,7 @@ export function initGlobe(K) {
     for (let i = 0; i < G.E.ids.length; i++) {
       colorOf(i);
       if (!passes(i)) C.multiplyScalar(0.07);
-      else if (G.filter?.startsWith("L:")) C.set("#ffe27a");
+      else if (G.filter?.startsWith("L:")) C.set("#f0bd94");
       else if (G.sel != null && i !== G.sel && !G.mates.has(i)) C.multiplyScalar(0.3);
       else if (G.mates.has(i)) C.lerp(new THREE.Color(1, 1, 1), 0.35);
       col[3 * i] = C.r; col[3 * i + 1] = C.g; col[3 * i + 2] = C.b;
@@ -237,7 +238,7 @@ export function initGlobe(K) {
     const E = G.E, n = new Map();
     for (let i = 0; i < E.ids.length; i++) { const k = groupOf(i); n.set(k, (n.get(k) || 0) + 1); }
     if (G.mode === "shell") return [...E.shells.map((s) => [`s${s.id}`, SHELL_COL[s.id % SHELL_COL.length], shellName(s) + (s.direct_to_cell ? " · Direct to Cell" : ""), n.get(`s${s.id}`) || 0]),
-      ["none", "#5d6876", "Not in a shell (moving, new or retiring)", n.get("none") || 0]];
+      ["none", "#6d747a", "Not in a shell (moving, new or retiring)", n.get("none") || 0]];
     if (G.mode === "stage") return E.stages.map((s) => [s, STAGE_COL[s], STAGE_NAME[s] || s, n.get(s) || 0]);
     return [...n.keys()].filter((k) => k !== "?").sort().map((y) => [y, colorOf(G.year.findIndex((v) => Math.floor(v) === +y)).getStyle(), y, n.get(y)]);
   }
@@ -255,7 +256,7 @@ export function initGlobe(K) {
     const lf = G.filter?.startsWith("L:") ? G.filter.slice(2) : null;
     const lfRow = lf ? (() => {
       const li = E.launches.findIndex((l) => l[0] === lf), n = E.launch.filter((x) => x === li).length, d = E.launches[li]?.[1];
-      return `<button class="gl-row on" data-g="${esc(G.filter)}"><i style="background:#ffe27a"></i><span>Launch ${esc(lf)}${d ? `, ${new Date(`${d}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : ""}</span><b>${n} ✕</b></button>`;
+      return `<button class="gl-row on" data-g="${esc(G.filter)}"><i style="background:#f0bd94"></i><span>Launch ${esc(lf)}${d ? `, ${new Date(`${d}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}` : ""}</span><b>${n} ✕</b></button>`;
     })() : "";
     $("gu-legend").innerHTML = lfRow + othersRows() + legendRows().map(([k, c, label, count]) =>
       `<button class="gl-row ${G.filter === k ? "on" : ""} ${G.filter && G.filter !== k ? "off" : ""}" data-g="${esc(k)}"><i style="background:${c}"></i><span>${esc(label)}</span><b>${count.toLocaleString()}</b></button>`).join("");
@@ -362,7 +363,7 @@ export function initGlobe(K) {
     if (!hist || hist.length < 2) return "";
     const a = hist.map((h) => h[1]), lo = Math.min(...a), hi2 = Math.max(...a), span = Math.max(1, hi2 - lo);
     const p = a.map((v, k) => `${(k / (a.length - 1) * 220).toFixed(1)},${(36 - (v - lo) / span * 30).toFixed(1)}`).join(" ");
-    return `<div class="gc-spark"><svg viewBox="-2 0 224 40" preserveAspectRatio="none"><polyline points="${p}" fill="none" stroke="#7fe9ff" stroke-width="1.6"/></svg>
+    return `<div class="gc-spark"><svg viewBox="-2 0 224 40" preserveAspectRatio="none"><polyline points="${p}" fill="none" stroke="#e0935a" stroke-width="1.6"/></svg>
       <span class="dim tiny">Height over ${hist.length} days: ${Math.round(a[0])} → ${Math.round(a[a.length - 1])} km</span></div>`;
   }
   function card() {
@@ -390,7 +391,7 @@ export function initGlobe(K) {
     else if (s && !window.__skyDemo) P.push(`<span class="dim">Not over your sky in the next day.</span>`);
     $("globe-card").innerHTML = `<div class="gc-head"><span class="kicker">Life story</span><button id="gc-close" class="round" aria-label="Close">✕</button></div>
       <div class="gc-title">${esc(E.names[i])}</div>
-      <div class="gc-badges"><span class="badge" style="background:${STAGE_COL[st]}22;color:${STAGE_COL[st]}">${esc(STAGE_NAME[st] || st)}</span>${E.dtc[i] ? `<span class="badge b-binoculars">Direct to Cell</span>` : ""}${G.lockIdx === i ? `<span class="badge" style="background:#3ee6ff;color:#002a33">Your dish is on it</span>` : ""}</div>
+      <div class="gc-badges"><span class="badge" style="background:${STAGE_COL[st]}22;color:${STAGE_COL[st]}">${esc(STAGE_NAME[st] || st)}</span>${E.dtc[i] ? `<span class="badge b-binoculars">Direct to Cell</span>` : ""}${G.lockIdx === i ? `<span class="badge" style="background:#3dff7c;color:#140a04">Your dish is on it</span>` : ""}</div>
       ${P.map((x) => `<p>${x}</p>`).join("")}${spark(s?.history)}
       ${G.mates.size ? `<p class="dim tiny">Lit up: ${G.mates.size} satellites sharing its orbital plane, spaced around the same ring.</p>` : ""}`;
     $("gc-close").addEventListener("click", () => select(null));
@@ -492,9 +493,9 @@ export function initGlobe(K) {
       G.lockIdx = li ?? null;
       const hp = hi.geometry.attributes.position, hc = hi.geometry.attributes.color;
       let n = 0;
-      if (li != null) { hp.setXYZ(n, pos[3 * li], pos[3 * li + 1], pos[3 * li + 2]); hc.setXYZ(n, 0.25, 0.9, 1); n++;
+      if (li != null) { hp.setXYZ(n, pos[3 * li], pos[3 * li + 1], pos[3 * li + 2]); hc.setXYZ(n, LIVE.r, LIVE.g, LIVE.b); n++;
         if (you.lengthSq()) setLine(beam, [[you.x * 1.001, you.y * 1.001, you.z * 1.001], [pos[3 * li], pos[3 * li + 1], pos[3 * li + 2]]]); } else beam.visible = false;
-      if (G.sel != null) { hp.setXYZ(n, pos[3 * G.sel], pos[3 * G.sel + 1], pos[3 * G.sel + 2]); hc.setXYZ(n, 1, 0.9, 0.48); n++; }
+      if (G.sel != null) { hp.setXYZ(n, pos[3 * G.sel], pos[3 * G.sel + 1], pos[3 * G.sel + 2]); hc.setXYZ(n, PICK.r, PICK.g, PICK.b); n++; }
       hi.geometry.setDrawRange(0, n); hp.needsUpdate = hc.needsUpdate = true;
       lp.visible = !!G.filter?.startsWith("L:");
       if (lp.visible) {
@@ -542,5 +543,6 @@ export function initGlobe(K) {
     if (c.lengthSq() > 1e-6) setTimeout(() => flyTo(c), G.anim ? 2300 : 0);
   }
   function setSpeed(x) { G.speed = x; if (x === 1) G.t = now(); renderUI(); }
-  return { open, close, frame, resize, setMode, focus, focusLaunch, setSpeed, catalog, get on() { return G.on; }, debug: G };
+  const zoomable = (on) => { ctl.enableZoom = on; };
+  return { open, close, frame, resize, zoomable, setMode, focus, focusLaunch, setSpeed, catalog, get on() { return G.on; }, debug: G };
 }

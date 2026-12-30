@@ -3,17 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#04070d">
+<meta name="theme-color" content="#060708">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Sky Dome">
 <title>Sky Dome</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 23a12 12 0 0 1 24 0z' fill='none' stroke='%23e0935a' stroke-width='2.4'/%3E%3Cpath d='M16 23 21 9' stroke='%233dff7c' stroke-width='2.4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  "three": "./vendor/three/three.module.min.js",
+  "three/addons/": "./vendor/three/addons/"
 } }
 </script>
 </head>
@@ -90,10 +91,10 @@
   <ul class="key">
     <li><span class="sw sw-you"></span><span><b>You're in the middle.</b> The dome is your sky: the rim is the horizon, the top is straight overhead.</span></li>
     <li><span class="sw sw-sat"></span><span><b>White dots are Starlink satellites</b> passing over you right now. The faint tail shows which way each one is moving.</span></li>
-    <li><span class="sw sw-beam"></span><span><b>The cyan beam</b> reaches the satellite your dish is tracking. It switches to a new one every 15 seconds. The dish only reveals its beam when it sweeps sky it hasn't mapped yet, so sometimes it's hidden.</span></li>
-    <li><span class="sw sw-trail"></span><span><b>Cyan sparkles</b> are where the beam just swept.</span></li>
+    <li><span class="sw sw-beam"></span><span><b>The green beam</b> reaches the satellite your dish is tracking. It switches to a new one every 15 seconds. The dish only reveals its beam when it sweeps sky it hasn't mapped yet, so sometimes it's hidden.</span></li>
+    <li><span class="sw sw-trail"></span><span><b>Green sparkles</b> are where the beam just swept.</span></li>
     <li><span class="sw sw-block"></span><span><b>Red patches</b> are sky blocked by trees or the roof.</span></li>
-    <li><span class="sw sw-geo"></span><span><b>The orange dashed arc</b> is where TV satellites sit. Your dish never points there.</span></li>
+    <li><span class="sw sw-geo"></span><span><b>The pale yellow dashed arc</b> is where TV satellites sit. Your dish never points there.</span></li>
     <li><span class="sw sw-dish"></span><span><b>The dish</b> in the middle faces the way your real dish faces.</span></li>
   </ul>
   <p class="dim">Drag to look around, pinch to zoom, tap a satellite for its name. <b>Weather</b> shows rain crossing the beam over the radar map.</p>
@@ -197,7 +198,7 @@
 <div id="redlight" aria-hidden="true"></div>
 <div id="legend" class="dim tiny"></div>
 
-<script type="module" src="/demo.js"></script>   <!-- demo mode only (App Store review, screenshots); must come first -->
-<script type="module" src="/app.js"></script>
+<script type="module" src="demo.js"></script>   <!-- demo mode only (App Store review, screenshots, ?embed=1); must come first -->
+<script type="module" src="app.js"></script>
 </body>
 </html>

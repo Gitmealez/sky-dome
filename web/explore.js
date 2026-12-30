@@ -98,7 +98,7 @@ export function initExplore(K) {
       <p class="dim tiny" id="ab-foot"></p>`;
   }
   function aboveTick() {
-    if (!X.open || X.tab !== "above" || !$("ab-list") || X.pressing) return;
+    if (window.__skyPaused || !X.open || X.tab !== "above" || !$("ab-list") || X.pressing) return;
     const rx = S.frame?.planes_rx, all = [...PLANES.values()];
     for (const b of body.querySelectorAll("[data-pf]")) {
       b.classList.toggle("on", b.dataset.pf === S.planeFilter);
@@ -165,7 +165,7 @@ export function initExplore(K) {
     const [name, arg] = b.dataset.all.split(":");
     if (name === "tab") return tab(arg);
     if (name === "finder") return startFinder();
-    if (name === "later") { tab("tonight"); setTimeout(() => $("later")?.scrollIntoView({ behavior: "smooth", block: "center" }), 350); return; }
+    if (name === "later") { tab("tonight"); setTimeout(() => $("later")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }), 350); return; }
     toggle(false); act(name, arg);
   });
 
@@ -235,11 +235,11 @@ export function initExplore(K) {
   function trackLine(e, strength, tag = true) {
     const pts = (e.track && e.track.length > 1 ? e.track : [[e.start_az, 12], [e.max_az, e.max_el], [e.end_az, 12]]).map(([az, el]) => azel(az, el, R * 0.99));
     const curve = pts.length > 2 ? new THREE.CatmullRomCurve3(pts).getPoints(Math.max(16, pts.length * 4)) : pts;
-    const col = e.kind === "train" && e.fresh ? 0xffe27a : e.kind === "low" ? 0xffc06a : e.kind === "station" ? 0xffffff : 0xd8e6ff;
+    const col = e.kind === "train" && e.fresh ? 0xf0bd94 : e.kind === "low" ? 0xc9ced2 : e.kind === "station" ? 0xffffff : 0xa6acb2;
     const g = new THREE.Group();
     g.add(fatLine(curve, { color: col, width: 2.2 * strength + 0.6, opacity: 0.35 + 0.6 * strength, dashed: true, dash: 2.4, gap: 1.4 }));
     if (tag) {
-      const head = makeLabel(`${clock(e.start)} ▸`, { color: "#1b1400", bg: `rgba(255,226,122,${0.5 + 0.45 * strength})`, px: 11, weight: 700, anchorY: -0.6 });
+      const head = makeLabel(`${clock(e.start)} ▸`, { color: "#140a04", bg: `rgba(240,189,148,${0.5 + 0.45 * strength})`, px: 11, weight: 700, anchorY: -0.6 });
       head.position.copy(curve[0]); g.add(head);
     }
     overlay.add(g);
@@ -284,10 +284,10 @@ export function initExplore(K) {
     });
     if (pos.length) {
       const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-      g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x07140f, transparent: true, opacity: X.ar ? 0.35 : 0.72,
+      g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x0a0b0c, transparent: true, opacity: X.ar ? 0.35 : 0.72,
         side: THREE.DoubleSide, depthWrite: false })));
     }
-    for (const [a, b] of top) g.add(fatLine([a, b], { color: 0x4fe3a1, width: 1.6, opacity: 0.85 }));
+    for (const [a, b] of top) g.add(fatLine([a, b], { color: 0xa6acb2, width: 1.6, opacity: 0.8 }));
     return g;
   }
   function pano(d) {
@@ -296,17 +296,17 @@ export function initExplore(K) {
     cv.width = w * dpr; cv.height = h * dpr; cv.style.height = `${h}px`;
     const c = cv.getContext("2d"); c.scale(dpr, dpr);
     const x = (az) => (az / 360) * w, y = (el) => h - (el / 90) * h;
-    const sky = c.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, "#0c1a2c"); sky.addColorStop(1, "#16304a");
+    const sky = c.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, "#14171a"); sky.addColorStop(1, "#262b30");
     c.fillStyle = sky; c.fillRect(0, 0, w, h);
-    c.fillStyle = "rgba(108,122,137,0.22)"; c.fillRect(0, y(d.min_el), w, h - y(d.min_el));          // the dish never looks here
+    c.fillStyle = "rgba(141,148,155,0.2)"; c.fillRect(0, y(d.min_el), w, h - y(d.min_el));          // the dish never looks here
     for (const [az, el, f] of d.cells) { c.fillStyle = `rgba(255,77,106,${0.25 + 0.6 * f})`; c.fillRect(x(az - d.az_step / 2), y(el + d.el_step / 2), x(d.az_step) + 0.5, (d.el_step / 90) * h + 0.5); }
     c.beginPath(); c.moveTo(0, h);
     d.silhouette.forEach((t, i) => { c.lineTo(x(i * d.az_step), y(t)); c.lineTo(x((i + 1) * d.az_step), y(t)); });
-    c.lineTo(w, h); c.closePath(); c.fillStyle = "rgba(7,20,15,0.75)"; c.fill();
-    c.strokeStyle = "#4fe3a1"; c.lineWidth = 1.2; c.stroke();
+    c.lineTo(w, h); c.closePath(); c.fillStyle = "rgba(8,9,10,0.8)"; c.fill();
+    c.strokeStyle = "#a6acb2"; c.lineWidth = 1.2; c.stroke();
     c.strokeStyle = "rgba(255,255,255,0.12)"; c.setLineDash([3, 4]);
     for (const el of [30, 60]) { c.beginPath(); c.moveTo(0, y(el)); c.lineTo(w, y(el)); c.stroke(); }
-    c.setLineDash([]); c.fillStyle = "rgba(255,255,255,0.35)"; c.font = "10px -apple-system, sans-serif";
+    c.setLineDash([]); c.fillStyle = "rgba(255,255,255,0.6)"; c.font = "10px -apple-system, sans-serif";
     c.fillText("30°", 3, y(30) - 3); c.fillText("60°", 3, y(60) - 3);
   }
 
@@ -335,14 +335,14 @@ export function initExplore(K) {
       <p class="dim tiny">${covered} The dish switches satellites every 15 s (about 5,760 times a day) but only reveals its beam while mapping fresh sky, so these numbers are what it showed us, not everything it did.</p>`;
   }
   function drawDay() { heat.visible = false; }
-  function hourColor(t, out) {          // night blue -> dawn violet -> day cyan -> dusk amber
+  function hourColor(t, out) {          // night indigo -> dawn violet -> midday white -> evening copper -> dusk rose
     const h = new Date(t * 1000).getHours() + new Date(t * 1000).getMinutes() / 60;
-    const stops = [[0, 0x3d5afe], [5, 0x8e6cff], [8, 0x3ee6ff], [15, 0x4fe3a1], [18, 0xffb547], [21, 0xff5fa2], [24, 0x3d5afe]];
+    const stops = [[0, 0x5a6cf0], [5, 0x9a7bff], [9, 0xf3f5f6], [15, 0xf0bd94], [18, 0xe0935a], [21, 0xff5fa2], [24, 0x5a6cf0]];
     for (let i = 1; i < stops.length; i++) if (h <= stops[i][0]) {
       const [h0, c0] = stops[i - 1], [h1, c1] = stops[i];
       return out.set(c0).lerp(C2.set(c1), (h - h0) / (h1 - h0));
     }
-    return out.set(0x3d5afe);
+    return out.set(0x5a6cf0);
   }
   function startReplay() {
     const d = X.data.day; if (!d || !d.beams.length) return;
@@ -380,7 +380,7 @@ export function initExplore(K) {
     r.line.visible = !!last;
     if (last) { const a = r.line.geometry.attributes.instanceStart.data.array; const p = azel(last[1], last[2]); a.set([DISH_TOP.x, DISH_TOP.y, DISH_TOP.z, p.x, p.y, p.z]); r.line.geometry.attributes.instanceStart.data.needsUpdate = true; }
     const el = $("ex-replay-time"); if (el) el.textContent = `${when(ph)} · ${Math.round(k * 100)}%`;
-    if (k >= 1) { stopReplay(false); if (el) el.textContent = `Whole day shown: colour = time of day (blue night, cyan morning, green afternoon, amber evening).`; }
+    if (k >= 1) { stopReplay(false); if (el) el.textContent = `Whole day shown: colour = time of day (blue night, white midday, copper evening).`; }
   }
 
   // Poster: a looking-down sky chart of every beam position, coloured by time of day.
@@ -390,21 +390,21 @@ export function initExplore(K) {
     const W = 1080, H = 1350, cx = W / 2, cy = 600, rad = 430;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const c = cv.getContext("2d");
-    const bg = c.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#050a14"); bg.addColorStop(1, "#0b1626");
+    const bg = c.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#060708"); bg.addColorStop(1, "#14171a");
     c.fillStyle = bg; c.fillRect(0, 0, W, H);
     const P = (az, el) => { const rr = rad * (1 - el / 90); return [cx + rr * Math.sin(az * deg), cy - rr * Math.cos(az * deg)]; };
-    c.strokeStyle = "rgba(156,196,228,0.5)"; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, rad, 0, Math.PI * 2); c.stroke();
-    c.strokeStyle = "rgba(107,139,171,0.25)"; c.lineWidth = 1.5;
+    c.strokeStyle = "rgba(224,147,90,0.7)"; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, rad, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = "rgba(141,148,155,0.3)"; c.lineWidth = 1.5;
     for (const el of [30, 60]) { c.beginPath(); c.arc(cx, cy, rad * (1 - el / 90), 0, Math.PI * 2); c.stroke(); }
-    if (sk) {                                       // blocked sky as dark green wedges
+    if (sk) {                                       // blocked sky as grey wedges
       for (const [az, el, f] of sk.cells) {
         if (f < 0.5) continue;
-        const [x, y] = P(az, el); c.fillStyle = `rgba(20,60,44,${0.5 + 0.4 * f})`;
+        const [x, y] = P(az, el); c.fillStyle = `rgba(74,80,86,${0.5 + 0.4 * f})`;
         c.beginPath(); c.arc(x, y, 9 * (1 - el / 120), 0, Math.PI * 2); c.fill();
       }
     }
     const geo = S.meta?.geo_arc || [];
-    if (geo.length > 1) { c.strokeStyle = "rgba(255,181,71,0.65)"; c.setLineDash([10, 8]); c.lineWidth = 2.5; c.beginPath(); geo.forEach(([az, el], i) => { const [x, y] = P(az, el); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); c.setLineDash([]); }
+    if (geo.length > 1) { c.strokeStyle = "rgba(255,226,122,0.75)"; c.setLineDash([10, 8]); c.lineWidth = 2.5; c.beginPath(); geo.forEach(([az, el], i) => { const [x, y] = P(az, el); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); c.setLineDash([]); }
     c.globalCompositeOperation = "lighter";
     for (const [t, az, el] of d.beams) {
       const [x, y] = P(az, el); hourColor(t, C);
@@ -412,17 +412,17 @@ export function initExplore(K) {
       c.beginPath(); c.arc(x, y, 3.2, 0, Math.PI * 2); c.fill();
     }
     c.globalCompositeOperation = "source-over";
-    c.fillStyle = "#cfe2f3"; c.font = "700 30px -apple-system, Helvetica, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
-    for (const [t, az] of [["N", 0], ["E", 90], ["S", 180], ["W", 270]]) { const [x, y] = P(az, -9); c.fillStyle = t === "N" ? "#ff4d6a" : "#cfe2f3"; c.fillText(t, x, y); }
+    c.fillStyle = "#c9ced2"; c.font = "700 30px -apple-system, Helvetica, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+    for (const [t, az] of [["N", 0], ["E", 90], ["S", 180], ["W", 270]]) { const [x, y] = P(az, -9); c.fillStyle = t === "N" ? "#ff4d6a" : "#c9ced2"; c.fillText(t, x, y); }
     c.textAlign = "left"; c.textBaseline = "alphabetic";
-    c.fillStyle = "#3ee6ff"; c.font = "600 26px -apple-system, Helvetica, sans-serif"; c.fillText("SKY DOME", 70, 1120);
-    c.fillStyle = "#e6edf5"; c.font = "700 52px -apple-system, Helvetica, sans-serif";
+    c.fillStyle = "#e0935a"; c.font = "600 26px -apple-system, Helvetica, sans-serif"; c.fillText("SKY DOME", 70, 1120);
+    c.fillStyle = "#f3f5f6"; c.font = "700 52px -apple-system, Helvetica, sans-serif";
     c.fillText(new Date(d.to * 1000).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" }), 70, 1180);
-    c.fillStyle = "#a9b6c4"; c.font = "400 28px -apple-system, Helvetica, sans-serif";
+    c.fillStyle = "#a6acb2"; c.font = "400 28px -apple-system, Helvetica, sans-serif";
     c.fillText(`${d.switches_seen.toLocaleString()} satellite switches seen · ${d.satellites_matched.toLocaleString()} satellites · ${d.beams.length.toLocaleString()} beam positions`, 70, 1228);
-    c.fillStyle = "#6c7a89"; c.font = "400 22px -apple-system, Helvetica, sans-serif";
+    c.fillStyle = "#8d949b"; c.font = "400 22px -apple-system, Helvetica, sans-serif";
     c.fillText("Where one Starlink dish pointed over a day, seen from above. Colour is the time of day,", 70, 1278);
-    c.fillText("green is trees and roof, and the dashed arc is where TV satellites sit.", 70, 1308);
+    c.fillText("grey is trees and roof, and the dashed arc is where TV satellites sit.", 70, 1308);
     const name = `sky-dome-${new Date(d.to * 1000).toISOString().slice(0, 10)}.png`;
     const url = cv.toDataURL("image/png");
     if (native) native.postMessage({ type: "share", name, dataURL: url });
@@ -538,7 +538,7 @@ export function initExplore(K) {
     X.ar = null;
     if (!fromNative && native) native.postMessage({ type: "ar-stop" });
     document.documentElement.classList.remove("ar");
-    renderer.setClearColor(0x04070d, 1);
+    renderer.setClearColor(0x060708, 1);
     BEAM_FROM.copy(DISH_TOP);
     for (const o of [G.skybox, G.ground, G.grid, G.compassRim, G.dish, G.pad, G.you]) if (o) o.visible = true;   // the rest follow the view each frame
     drop(arGroup); arGroup.visible = false; drop(overlay);
@@ -553,11 +553,11 @@ export function initExplore(K) {
   function buildAR() {
     drop(arGroup); arGroup.visible = true;
     const pts = []; for (let a = 0; a <= 360; a += 2) pts.push(azel(a, 0, R));
-    arGroup.add(fatLine(pts, { color: 0x9cc4e4, width: 1.5, opacity: 0.7 }));
-    for (const el of [30, 60]) { const p = []; for (let a = 0; a <= 360; a += 3) p.push(azel(a, el, R)); arGroup.add(fatLine(p, { color: 0x6b8bab, width: 1, opacity: 0.25 })); }
+    arGroup.add(fatLine(pts, { color: 0xe0935a, width: 1.5, opacity: 0.7 }));
+    for (const el of [30, 60]) { const p = []; for (let a = 0; a <= 360; a += 3) p.push(azel(a, el, R)); arGroup.add(fatLine(p, { color: 0x9aa1a7, width: 1, opacity: 0.3 })); }
     for (let az = 0; az < 360; az += 45) {
       const name = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][az / 45];
-      const l = makeLabel(name, { color: az === 0 ? "#ff4d6a" : "#cfe2f3", px: az % 90 ? 12 : 16, weight: 700, anchorY: -0.3 });
+      const l = makeLabel(name, { color: az === 0 ? "#ff4d6a" : "#e3e6e8", px: az % 90 ? 12 : 16, weight: 700, anchorY: -0.3 });
       l.position.copy(azel(az, 0.5, R)); arGroup.add(l);
     }
     AR.places = [];
@@ -565,13 +565,13 @@ export function initExplore(K) {
       if (!p.major || p.kind === "w") continue;
       const { km, az } = bearingKm(S.meta.lat, S.meta.lon, p.lat, p.lon);
       if (km < 25 || km > 900) continue;
-      const l = makeLabel(`${p.name.replace(/^the /, "")} · ${Math.round(km / 10) * 10} km`, { color: "#9fb4c8", px: 10, weight: 500, anchorY: -1.6 });
+      const l = makeLabel(`${p.name.replace(/^the /, "")} · ${Math.round(km / 10) * 10} km`, { color: "#b7bdc3", px: 10, weight: 500, anchorY: -1.6 });
       l.position.copy(azel(az, 0.5, R)); arGroup.add(l);
       AR.places.push({ sp: l, pri: labelPriority(p) });
     }
     AR.places.sort((a, b) => b.pri - a.pri);
     AR.sun = makeLabel("☀ Sun", { color: "#1b1400", bg: "rgba(255,214,102,0.95)", px: 12, weight: 700 }); arGroup.add(AR.sun);
-    AR.moon = makeLabel("☾ Moon", { color: "#0b1626", bg: "rgba(230,236,245,0.95)", px: 12, weight: 700 }); arGroup.add(AR.moon);
+    AR.moon = makeLabel("☾ Moon", { color: "#0b0d0f", bg: "rgba(243,245,246,0.95)", px: 12, weight: 700 }); arGroup.add(AR.moon);
     if (X.data.skyline) arGroup.add(skylineWall(X.data.skyline));
     else api("/api/skyline").then((d) => { X.data.skyline = d; if (X.ar) arGroup.add(skylineWall(d)); }).catch(() => {});
     for (const p of [G.sats, G.tails, G.trails, G.obs]) { p.userData.baseSize ??= p.material.size; p.material.size = p.userData.baseSize * 0.5; }
@@ -617,7 +617,7 @@ export function initExplore(K) {
         else if (!AR.trueNorth) hint = "Compass is using magnetic north (allow location for true north): about 7° off.";
         else if (moon.el > 5 && nowMs - AR.since < 10000) hint = "Check the fit: the Moon label should sit on the Moon. Wave the phone in a figure 8 if it's off.";
         else if (lock) hint = `Your dish is on ${lock.name}: follow the beam, ${Math.round(lock.el)}° up toward the ${compass(lock.az)}.`;
-        else hint = "Red = blocked sky, green line = your treeline, dashed orange = TV satellites. Tap a dot for its name.";
+        else hint = "Red = blocked sky, grey line = your treeline, dashed yellow = TV satellites. Tap a dot for its name.";
         $("ar-hint").textContent = hint;
       }
     }

@@ -25,3 +25,6 @@ store/screenshots/
 relay/node_modules/
 relay/.wrangler/
 relay/.dev.vars
+
+# the ready-to-drop-in copy for a website (tools/make_embed.sh)
+dist/

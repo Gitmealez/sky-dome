@@ -10,10 +10,6 @@ struct SkyDomeWidgetBundle: WidgetBundle {
     }
 }
 
-private let night = Color(red: 0.035, green: 0.06, blue: 0.11)
-private let cyan = Color(red: 0.24, green: 0.9, blue: 1)
-private let gold = Color(red: 1, green: 0.886, blue: 0.478)
-
 // MARK: - the home and Lock Screen widget
 
 struct DomeEntry: TimelineEntry {
@@ -46,7 +42,9 @@ struct DomeProvider: TimelineProvider {
 struct SkyDomeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "SkyDome", provider: DomeProvider()) { entry in
-            DomeWidgetView(entry: entry).containerBackground(night, for: .widget)
+            DomeWidgetView(entry: entry)
+                .environment(\.colorScheme, .dark)      // the card is always near-black: grey text must be the light kind in light mode too
+                .containerBackground(Color.night, for: .widget)
         }
         .configurationDisplayName("Sky Dome")
         .description("Your dish, the satellites above it, and the next pass you can see.")
@@ -78,10 +76,10 @@ struct DomeWidgetView: View {
 
     private func header(_ s: Snap) -> some View {
         HStack(spacing: 5) {
-            Circle().fill(isStale ? .gray : (s.dishOnline ? .green : .red)).frame(width: 7, height: 7)
+            Circle().fill(isStale ? .gray : (s.dishOnline ? .live : .red)).frame(width: 7, height: 7)
             Text("Sky Dome").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             Spacer(minLength: 0)
-            if isDemo { Text("DEMO").font(.system(size: 9, weight: .bold)).foregroundStyle(gold) }
+            if isDemo { Text("DEMO").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.copperLight) }
         }
     }
 
@@ -96,7 +94,7 @@ struct DomeWidgetView: View {
     private func passLine(_ p: Snap.Pass, compact: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(p.startDate <= entry.date ? "Now: \(p.name)" : "Next: \(p.name)")
-                .font(.caption.weight(.semibold)).foregroundStyle(p.kind == "train" ? gold : .white).lineLimit(1)
+                .font(.caption.weight(.semibold)).foregroundStyle(p.kind == "train" ? .copperLight : .white).lineLimit(1)
             (Text(p.startDate, style: .time) + Text(" · \(Int(p.maxEl.rounded()))° \(p.from)→\(p.to)"))
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
@@ -123,9 +121,9 @@ struct DomeWidgetView: View {
                 overheadBlock(s)
                 Spacer(minLength: 0)
                 if let l = s.lock {
-                    Text("Beaming to \(l.name)").font(.caption2).foregroundStyle(cyan).lineLimit(1)
+                    Text("Beaming to \(l.name)").font(.caption2).foregroundStyle(Color.live).lineLimit(1)
                 } else if s.dishOnline {
-                    Text("Hopping between satellites").font(.caption2).foregroundStyle(cyan).lineLimit(1)
+                    Text("Hopping between satellites").font(.caption2).foregroundStyle(Color.copper).lineLimit(1)
                 }
                 if let b = s.blockedPct { Text("\(Int(b.rounded()))% of its sky blocked").font(.caption2).foregroundStyle(.secondary) }
                 if isStale { staleNote(s) }
@@ -137,7 +135,7 @@ struct DomeWidgetView: View {
                 ForEach(upcoming.prefix(s.launch == nil ? 3 : 2), id: \.self) { p in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(p.startDate, style: .time).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                        Text(p.name).font(.caption.weight(.semibold)).foregroundStyle(p.kind == "train" ? gold : .white).lineLimit(1)
+                        Text(p.name).font(.caption.weight(.semibold)).foregroundStyle(p.kind == "train" ? .copperLight : .white).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
@@ -170,7 +168,7 @@ struct DomeWidgetView: View {
 
     private func message(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Sky Dome").font(.caption.weight(.semibold)).foregroundStyle(cyan)
+            Text("Sky Dome").font(.caption.weight(.semibold)).foregroundStyle(Color.copper)
             Text(text).font(.caption).foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
@@ -183,24 +181,25 @@ struct PassActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PassAttributes.self) { context in
             PassLockView(a: context.attributes, stale: context.isStale)
-                .activityBackgroundTint(night)
-                .activitySystemActionForegroundColor(cyan)
+                .environment(\.colorScheme, .dark)      // on the same near-black
+                .activityBackgroundTint(.night)
+                .activitySystemActionForegroundColor(.copper)
         } dynamicIsland: { context in
             let a = context.attributes
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Image(systemName: icon(a.kind)).foregroundStyle(gold).font(.title2) }
-                DynamicIslandExpandedRegion(.trailing) { countdown(a).font(.title3.monospacedDigit()).foregroundStyle(cyan) }
+                DynamicIslandExpandedRegion(.leading) { Image(systemName: icon(a.kind)).foregroundStyle(Color.copper).font(.title2) }
+                DynamicIslandExpandedRegion(.trailing) { countdown(a).font(.title3.monospacedDigit()).foregroundStyle(Color.copperLight) }
                 DynamicIslandExpandedRegion(.center) { Text(a.name).font(.headline).lineLimit(1) }
                 DynamicIslandExpandedRegion(.bottom) {
                     (Text("Look \(a.from) at ") + Text(a.start, style: .time) + Text(" · up to \(a.maxEl)°"))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             } compactLeading: {
-                Image(systemName: icon(a.kind)).foregroundStyle(gold)
+                Image(systemName: icon(a.kind)).foregroundStyle(Color.copper)
             } compactTrailing: {
-                countdown(a).monospacedDigit().foregroundStyle(cyan).frame(maxWidth: 64)
+                countdown(a).monospacedDigit().foregroundStyle(Color.copperLight).frame(maxWidth: 64)
             } minimal: {
-                Image(systemName: icon(a.kind)).foregroundStyle(gold)
+                Image(systemName: icon(a.kind)).foregroundStyle(Color.copper)
             }
         }
     }
@@ -220,12 +219,12 @@ struct PassLockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: icon(a.kind)).foregroundStyle(gold)
+                Image(systemName: icon(a.kind)).foregroundStyle(Color.copper)
                 Text(a.name).font(.headline).foregroundStyle(.white).lineLimit(1)
                 Spacer(minLength: 8)
                 if !stale {
                     countdown(a).font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(cyan).multilineTextAlignment(.trailing).frame(maxWidth: 130, alignment: .trailing)
+                        .foregroundStyle(Color.copperLight).multilineTextAlignment(.trailing).frame(maxWidth: 130, alignment: .trailing)
                 }
             }
             if stale {

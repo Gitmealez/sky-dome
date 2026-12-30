@@ -21,10 +21,10 @@ const BEAM_FROM = DISH_TOP.clone();     // Sky Finder moves it below the camera
 let GLOBE = null, GAME = null, FIND = null;                       // Earth view (globe.js)
 let EX = null;                          // Explore panel + Sky Finder (explore.js)
 const COL = {
-  cyan: new THREE.Color("#3ee6ff"), amber: new THREE.Color("#ffb547"),
+  live: new THREE.Color("#3dff7c"), brand: new THREE.Color("#e0935a"), rain: new THREE.Color("#ffb547"),   // live = beam only; rain = start of the rain-fade scale
   magenta: new THREE.Color("#ff3fae"), crimson: new THREE.Color("#ff4d6a"),
-  dim: new THREE.Color("#2a3a4c"), white: new THREE.Color("#e6edf5"),
-  horizon: new THREE.Color("#0b1728"),
+  dim: new THREE.Color("#33383d"), white: new THREE.Color("#f3f5f6"),
+  horizon: new THREE.Color("#101316"),
 };
 
 // ---------------------------------------------------------------- state
@@ -52,7 +52,7 @@ const azel = (az, el, r = R) => azelTo(new THREE.Vector3(), az, el, r);
 const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 const compass = (az) => COMPASS[Math.round(((az % 360) + 360) % 360 / 45) % 8];
 function fadeColor(f, out = new THREE.Color()) {        // amber -> magenta by slant-normalized fade
-  return out.copy(COL.amber).lerp(COL.magenta, Math.min(1, f / 0.25));
+  return out.copy(COL.rain).lerp(COL.magenta, Math.min(1, f / 0.25));
 }
 function glowTexture() {
   const c = document.createElement("canvas"); c.width = c.height = 128;
@@ -129,7 +129,7 @@ function setSegment(line, a, b) {   // move a 2-point fat line in place
 // Labels: crisp text that keeps the same on-screen size at any zoom.
 const LABELS = [];
 const LABEL_FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", sans-serif';
-function makeLabel(text, { color = "#a9b6c4", bg = null, px = 13, weight = 600, anchorY = 0.5 } = {}) {
+function makeLabel(text, { color = "#a6acb2", bg = null, px = 13, weight = 600, anchorY = 0.5 } = {}) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false, sizeAttenuation: false }));
   sp.userData = { color, bg, px, weight, text: null, w: 1, h: 1 };
   sp.center.set(0.5, anchorY);
@@ -169,9 +169,11 @@ const withColorspace = (frag) => frag.replace(/}\s*$/, "\n#include <colorspace_f
 // ---------------------------------------------------------------- scene
 const canvas = $("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });   // alpha: Sky Finder draws over the camera
+// Reduce Motion (iPhone: Settings > Accessibility > Motion): no spinning, pulsing or camera flights. Read live.
+const CALM = matchMedia("(prefers-reduced-motion: reduce)");
 let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
 renderer.setPixelRatio(pixelRatio);
-renderer.setClearColor(0x04070d, 1);
+renderer.setClearColor(0x060708, 1);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(COL.horizon, 600, 1600);
 const camera = new THREE.PerspectiveCamera(48, 1, 0.5, 6000);
@@ -188,21 +190,21 @@ function buildStatic() {
   G.skybox = new THREE.Group(); scene.add(G.skybox);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(2500, 48, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { cTop: { value: new THREE.Color("#01030a") }, cHor: { value: COL.horizon }, cLow: { value: new THREE.Color("#05080f") } },
+    uniforms: { cTop: { value: new THREE.Color("#020303") }, cHor: { value: COL.horizon }, cLow: { value: new THREE.Color("#060708") } },
     vertexShader: "varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     fragmentShader: withColorspace(`uniform vec3 cTop, cHor, cLow; varying vec3 vD;
       void main(){ float y = vD.y;
         vec3 c = y > 0.0 ? mix(cHor, cTop, pow(smoothstep(0.0, 0.75, y), 0.55)) : mix(cHor, cLow, smoothstep(0.0, -0.2, y));
         gl_FragColor = vec4(c, 1.0); }`),
   }));
-  sky.renderOrder = -10; G.skybox.add(sky);
+  sky.renderOrder = -10; G.skybox.add(sky); G.sky = sky;
   const nStars = 1400, sp = new Float32Array(nStars * 3), sc = new Float32Array(nStars * 3);
   for (let i = 0; i < nStars; i++) {
     const u = Math.random(), v = Math.random() * 0.94 + 0.03;   // upper hemisphere only
     const th = 2 * Math.PI * u, y = v, r = Math.sqrt(1 - y * y);
     sp.set([2300 * r * Math.cos(th), 2300 * y, 2300 * r * Math.sin(th)], i * 3);
     const b = 0.18 + Math.pow(Math.random(), 3) * 0.45;
-    sc.set([b * 0.85, b * 0.92, b], i * 3);
+    sc.set([b * 0.95, b * 0.97, b], i * 3);
   }
   const sg = new THREE.BufferGeometry();
   sg.setAttribute("position", new THREE.BufferAttribute(sp, 3)); sg.setAttribute("color", new THREE.BufferAttribute(sc, 3));
@@ -213,55 +215,55 @@ function buildStatic() {
   // ground: dark, faint range rings near the dish, fading into the horizon haze
   const ground = new THREE.Mesh(new THREE.CircleGeometry(1700, 96), new THREE.ShaderMaterial({
     depthWrite: true, fog: false,
-    uniforms: { cNear: { value: new THREE.Color("#0a121d") }, cFar: { value: COL.horizon } },
+    uniforms: { cNear: { value: new THREE.Color("#0b0d0f") }, cFar: { value: COL.horizon }, cRing: { value: new THREE.Vector3(0.085, 0.088, 0.092) }, cPool: { value: new THREE.Vector3(0.018, 0.019, 0.02) } },
     vertexShader: "varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: withColorspace(`uniform vec3 cNear, cFar; varying vec2 vP;
+    fragmentShader: withColorspace(`uniform vec3 cNear, cFar, cRing, cPool; varying vec2 vP;
       void main(){ float d = length(vP);
         vec3 c = mix(cNear, cFar, smoothstep(140.0, 1500.0, d));
-        c += vec3(0.012, 0.02, 0.032) * (1.0 - smoothstep(20.0, 104.0, d));
+        c += cPool * (1.0 - smoothstep(20.0, 104.0, d));
         float q = d / 50.0; float g = abs(fract(q - 0.5) - 0.5) / max(fwidth(q), 1e-4);
-        c += vec3(0.05, 0.09, 0.13) * (1.0 - min(g, 1.0)) * (1.0 - smoothstep(110.0, 320.0, d)) * 0.3;
+        c += cRing * (1.0 - min(g, 1.0)) * (1.0 - smoothstep(110.0, 320.0, d)) * 0.3;
         gl_FragColor = vec4(c, 1.0); }`),
   }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.5;
   G.ground = ground; scene.add(ground);
 
   // lights for the dish model
-  scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x0b1220, 1.1));
+  scene.add(new THREE.HemisphereLight(0xeceff1, 0x101214, 1.1));
   const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(60, 140, 50); scene.add(sun);
 
-  // glass dome: a faint rim-lit shell
+  // glass dome: a faint graphite shell with a soft copper rim
   G.grid = new THREE.Group(); scene.add(G.grid);
   const shell = new THREE.Mesh(new THREE.SphereGeometry(R, 72, 36, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    uniforms: { color: { value: new THREE.Color("#3a86c8") } },
+    uniforms: { glass: { value: new THREE.Color("#7f868d") }, rim: { value: new THREE.Color("#e0935a") } },
     vertexShader: `varying float vF; void main(){ vec4 wp = modelMatrix * vec4(position, 1.0);
       vec3 n = normalize(mat3(modelMatrix) * normal); vec3 v = normalize(cameraPosition - wp.xyz);
       vF = 1.0 - abs(dot(n, v)); gl_Position = projectionMatrix * viewMatrix * wp; }`,
-    fragmentShader: withColorspace(`uniform vec3 color; varying float vF;
-      void main(){ gl_FragColor = vec4(color * (0.008 + 0.16 * pow(vF, 4.0)), 1.0); }`),
+    fragmentShader: withColorspace(`uniform vec3 glass, rim; varying float vF;
+      void main(){ gl_FragColor = vec4(glass * (0.006 + 0.11 * pow(vF, 4.0)) + rim * 0.17 * pow(vF, 14.0), 1.0); }`),
   }));
-  G.grid.add(shell);
+  G.grid.add(shell); G.shell = shell;
   for (const el of [30, 60]) {
     const pts = []; for (let a = 0; a <= 360; a += 3) pts.push(azel(a, el));
-    G.grid.add(fatLine(pts, { color: 0x6b8bab, width: 1, opacity: 0.32 }));
-    const l = makeLabel(`${el}°`, { color: "#5f738a", px: 11 }); l.position.copy(azel(150, el + 2)); G.grid.add(l);
+    G.grid.add(fatLine(pts, { color: 0x8b9299, width: 1, opacity: 0.32 }));
+    const l = makeLabel(`${el}°`, { color: "#8d949b", px: 11 }); l.position.copy(azel(150, el + 2)); G.grid.add(l);
   }
   for (let az = 0; az < 360; az += 45) {
     const pts = []; for (let el = 0; el <= 90; el += 3) pts.push(azel(az, el));
-    G.grid.add(fatLine(pts, az === 0 ? { color: 0xff4d6a, width: 1.2, opacity: 0.45 } : { color: 0x6b8bab, width: 1, opacity: 0.13 }));
+    G.grid.add(fatLine(pts, az === 0 ? { color: 0xff4d6a, width: 1.2, opacity: 0.45 } : { color: 0x8b9299, width: 1, opacity: 0.14 }));
   }
-  const top = makeLabel("straight up", { color: "#4d6075", px: 10 }); top.position.set(0, R + 4, 0); G.grid.add(top);
+  const top = makeLabel("straight up", { color: "#8d949b", px: 10 }); top.position.set(0, R + 4, 0); G.grid.add(top);
 
   // compass rim on the ground: horizon ring + ticks + cardinal letters
   const rim = new THREE.Mesh(new THREE.RingGeometry(R, R * 1.012, 180), new THREE.MeshBasicMaterial({
-    color: 0x9cc4e4, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+    color: 0xe0935a, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }));
   G.compassRim = new THREE.Group(); scene.add(G.compassRim);
-  rim.rotation.x = -Math.PI / 2; rim.position.y = 0.05; G.compassRim.add(rim);
+  rim.rotation.x = -Math.PI / 2; rim.position.y = 0.05; G.compassRim.add(rim); G.rim = rim;
   const tv = [], tc = [];
   for (let az = 0; az < 360; az += 5) {
     const major = az % 30 === 0, len = az === 0 ? 7 : major ? 4.5 : 2, w = major ? 0.45 : 0.22;
-    const c = az === 0 ? COL.crimson : new THREE.Color(major ? 0x9cc4e4 : 0x5f7a95);
+    const c = az === 0 ? COL.crimson : new THREE.Color(major ? 0xb7bdc3 : 0x6d747a);
     const a = az * Math.PI / 180, dx = Math.sin(a), dz = -Math.cos(a), px = Math.cos(a), pz = Math.sin(a);
     const r0 = R * 1.014, r1 = r0 + len;
     const quad = [[r0, -w], [r1, -w], [r1, w], [r0, -w], [r1, w], [r0, w]];
@@ -271,36 +273,36 @@ function buildStatic() {
   tg.setAttribute("position", new THREE.Float32BufferAttribute(tv, 3)); tg.setAttribute("color", new THREE.Float32BufferAttribute(tc, 3));
   G.compassRim.add(new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })));
   for (const [t, az] of [["N", 0], ["E", 90], ["S", 180], ["W", 270]]) {
-    const l = makeLabel(t, { color: t === "N" ? "#ff4d6a" : "#b9cadb", px: 17, weight: 700 });
+    const l = makeLabel(t, { color: t === "N" ? "#ff4d6a" : "#c9ced2", px: 17, weight: 700 });
     l.position.copy(azel(az, 0, R * 1.16)); l.position.y = 1.5; G.compassRim.add(l);
   }
 
   // the dish: mast + plate that faces where the real dish faces
   G.dish = new THREE.Group(); scene.add(G.dish);
-  const metal = new THREE.MeshStandardMaterial({ color: 0x8e9cab, roughness: 0.5, metalness: 0.4 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x989da2, roughness: 0.5, metalness: 0.4 });
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, DISH_TOP.y, 16), metal);
   mast.position.y = DISH_TOP.y / 2; G.dish.add(mast);
   G.plate = new THREE.Group(); G.plate.position.copy(DISH_TOP); G.dish.add(G.plate);
   const face = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.45, 8.6), [metal, metal,
-    new THREE.MeshStandardMaterial({ color: 0xf1f5fa, roughness: 0.55, metalness: 0.05, emissive: 0x16222f }), metal, metal, metal]);
+    new THREE.MeshStandardMaterial({ color: 0xf3f5f6, roughness: 0.55, metalness: 0.05, emissive: 0x1c1f22 }), metal, metal, metal]);
   face.position.y = 0.35; G.plate.add(face);
   const youGlow = document.createElement("canvas"); youGlow.width = youGlow.height = 128;
   { const ctx = youGlow.getContext("2d"), g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-    g.addColorStop(0, "rgba(62,230,255,0.55)"); g.addColorStop(0.35, "rgba(62,230,255,0.14)"); g.addColorStop(1, "rgba(62,230,255,0)");
+    g.addColorStop(0, "rgba(224,147,90,0.5)"); g.addColorStop(0.35, "rgba(224,147,90,0.13)"); g.addColorStop(1, "rgba(224,147,90,0)");
     ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128); }
   const yt = new THREE.CanvasTexture(youGlow); yt.colorSpace = THREE.SRGBColorSpace;
   const pad = new THREE.Mesh(new THREE.PlaneGeometry(26, 26), new THREE.MeshBasicMaterial({ map: yt, transparent: true,
     depthWrite: false, blending: THREE.AdditiveBlending }));
   pad.rotation.x = -Math.PI / 2; pad.position.y = 0.08; G.pad = pad; scene.add(pad);
-  G.ping = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 64), new THREE.MeshBasicMaterial({ color: 0x3ee6ff, transparent: true,
+  G.ping = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 64), new THREE.MeshBasicMaterial({ color: 0x3dff7c, transparent: true,
     depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
   G.ping.rotation.x = -Math.PI / 2; G.ping.position.y = 0.1; scene.add(G.ping);
-  G.you = makeLabel("You", { color: "#cfefff", px: 11, weight: 600, anchorY: 1.6 }); G.you.position.set(0, 0, 0); scene.add(G.you);
+  G.you = makeLabel("You", { color: "#f3f5f6", px: 11, weight: 600, anchorY: 1.6 }); G.you.position.set(0, 0, 0); scene.add(G.you);
 
   // dynamic layers
   G.cov = pointsLayer(16000, 2.2, 0.5);
   G.obs = pointsLayer(16000, 6.5, 0.5);
-  G.obs.material.blending = THREE.NormalBlending;      // solid red patches, not pink glow on the blue glass
+  G.obs.material.blending = THREE.NormalBlending;      // solid red patches, not a pink glow on the glass
   G.trails = pointsLayer(4000, 4.4);
   G.cellFade = pointsLayer(4000, 4.0);
   G.tails = pointsLayer(9000, 1.7);
@@ -312,11 +314,11 @@ function buildStatic() {
   scene.add(G.cov, G.obs, G.trails, G.cellFade, G.tails, G.sats, G.pulses, G.beamHalo, G.storm, G.stormTips);
 
   // active beam: a soft wide glow under a bright core
-  G.beamGlow = fatLine([DISH_TOP, new THREE.Vector3(0, R, 0)], { color: 0x3ee6ff, width: 10, opacity: 0.16, additive: true });
-  G.beam = fatLine([DISH_TOP, new THREE.Vector3(0, R, 0)], { color: 0xb8f6ff, width: 2.4, opacity: 1, additive: true });
+  G.beamGlow = fatLine([DISH_TOP, new THREE.Vector3(0, R, 0)], { color: 0x3dff7c, width: 10, opacity: 0.16, additive: true });
+  G.beam = fatLine([DISH_TOP, new THREE.Vector3(0, R, 0)], { color: 0xb8ffd0, width: 2.4, opacity: 1, additive: true });
   G.beam.frustumCulled = G.beamGlow.frustumCulled = false;
   scene.add(G.beamGlow, G.beam);
-  G.lockLabel = makeLabel("", { color: "#00222b", bg: "rgba(62,230,255,0.95)", px: 12, weight: 700, anchorY: -0.9 });
+  G.lockLabel = makeLabel("", { color: "#140a04", bg: "rgba(61,255,124,0.95)", px: 12, weight: 700, anchorY: -0.9 });
   G.lockLabel.visible = false; scene.add(G.lockLabel);
 
   // selection ring for a tapped/hovered satellite
@@ -324,9 +326,9 @@ function buildStatic() {
     opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, depthTest: false }));
   G.sel.visible = false; scene.add(G.sel);
   // drop line: from the selected satellite straight down to the spot on the floor map it's over
-  G.drop = fatLine([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)], { color: 0x3ee6ff, width: 1.3, opacity: 0.6, dashed: true, dash: 1.6, gap: 1.6 });
+  G.drop = fatLine([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)], { color: 0xf0bd94, width: 1.3, opacity: 0.6, dashed: true, dash: 1.6, gap: 1.6 });
   G.drop.visible = false; scene.add(G.drop);
-  G.dropDot = new THREE.Mesh(new THREE.RingGeometry(1.3, 2.0, 32), new THREE.MeshBasicMaterial({ color: 0x3ee6ff, transparent: true,
+  G.dropDot = new THREE.Mesh(new THREE.RingGeometry(1.3, 2.0, 32), new THREE.MeshBasicMaterial({ color: 0xf0bd94, transparent: true,
     opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
   G.dropDot.rotation.x = -Math.PI / 2; G.dropDot.visible = false; scene.add(G.dropDot);
 
@@ -338,12 +340,12 @@ function buildMetaLayers(meta) {
   G.geo = new THREE.Group();
   const arc = meta.geo_arc || [];
   if (arc.length > 1) {
-    G.geo.add(fatLine(arc.map(([az, el]) => azel(az, el, R * 0.995)), { color: 0xffb547, width: 1.6, opacity: 0.75, dashed: true, dash: 2.2, gap: 1.8 }));
+    G.geo.add(fatLine(arc.map(([az, el]) => azel(az, el, R * 0.995)), { color: 0xffe27a, width: 1.6, opacity: 0.75, dashed: true, dash: 2.2, gap: 1.8 }));
     for (const d of [-10, 10]) {
-      G.geo.add(fatLine(arc.map(([az, el]) => azel(az, Math.max(0, el + d), R * 0.995)), { color: 0xffb547, width: 1, opacity: 0.14 }));
+      G.geo.add(fatLine(arc.map(([az, el]) => azel(az, Math.max(0, el + d), R * 0.995)), { color: 0xffe27a, width: 1, opacity: 0.14 }));
     }
     const top = arc.reduce((a, b) => (b[1] > a[1] ? b : a));
-    const l = makeLabel("TV satellites (dish avoids)", { color: "#d9a04a", px: 11 }); l.position.copy(azel(top[0], top[1] + 4)); G.geo.add(l);
+    const l = makeLabel("TV satellites (dish avoids)", { color: "#ffe27a", px: 11 }); l.position.copy(azel(top[0], top[1] + 4)); G.geo.add(l);
   }
   scene.add(G.geo);
   buildRadar(meta.radar, 0);
@@ -356,14 +358,14 @@ function buildRadar(info, age) {
   if (!info || age === radarAge) return;
   radarAge = age;
   const old = [...G.radar.children];
-  const size = info.tile_km * KM;
+  const size = info.tile_km * KM, demo = !!window.__skyDemo;      // the demo has no server, so no radar pictures
   let pending = 9;
   const group = new THREE.Group();
   const done = () => {
     if (--pending > 0) return;
     old.forEach((o) => { G.radar.remove(o); o.traverse((c) => { c.material?.map?.dispose(); c.material?.dispose(); c.geometry?.dispose(); }); });
   };
-  for (let dy = -1; dy <= 1; dy++) {
+  if (!demo) for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       const x = info.x + dx, y = info.y + dy;
       texLoader.load(`/api/radar/${info.z}/${x}/${y}.png?age=${age}`, (tex) => {
@@ -383,11 +385,11 @@ function buildRadar(info, age) {
     const ox = (0.5 - info.fx) * size - size / 2, oz = (0.5 - info.fy) * size - size / 2;
     const pts = [[-h, -h], [h, -h], [h, h], [-h, h], [-h, -h]].map(([x, z]) => new THREE.Vector3(x + ox + size / 2, y, z + oz + size / 2));
     G.radarFrame = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
-      new THREE.LineDashedMaterial({ color: 0x3a4a58, dashSize: 4, gapSize: 4, transparent: true, opacity: 0.6 }));
+      new THREE.LineDashedMaterial({ color: 0x4a5056, dashSize: 4, gapSize: 4, transparent: true, opacity: 0.6 }));
     G.radarFrame.computeLineDistances();
     scene.add(G.radarFrame);
   }
-  $("legend").textContent = window.__skyDemo ? "Rain radar: off in the demo" : age ? `Rain radar: ${age} min ago` : "Rain radar: live";
+  $("legend").textContent = demo ? "Rain radar: off in the demo" : age ? `Rain radar: ${age} min ago` : "Rain radar: live";
 }
 
 // ---------------------------------------------------------------- camera presets
@@ -434,7 +436,7 @@ function setCam(name) {
 }
 function stepCam() {
   if (!camAnim) return;
-  const k = Math.min(1, (performance.now() - camAnim.t0) / 1100);
+  const k = CALM.matches ? 1 : Math.min(1, (performance.now() - camAnim.t0) / 1100);
   const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
   camera.position.lerpVectors(camAnim.from, camAnim.to, e);
   controls.target.lerpVectors(camAnim.fromT, camAnim.toT, e);
@@ -568,14 +570,14 @@ function renderDynamic(dt, nowMs) {
   const T = tView(), f = S.frame;
   const fresh = f && S.connected && !S.dishError && (nowMs - S.lastMsg) < 5000;
 
-  // sweep sparkles from map writes: cyan = clear sky, red = blocked
+  // sweep sparkles from map writes: green = clear sky, red = blocked
   const tw = wBegin(G.trails);
   for (let i = lowerBound(S.events, T - 5 * TRAIL_TAU); i < S.events.length && S.events[i][0] <= T; i++) {
     const e = S.events[i];
     const k = Math.exp(-(T - e[0]) / TRAIL_TAU);
     if (k < 0.02) continue;
     if (!e[5]) e[5] = azel(e[3], e[4], R * 0.99);
-    const c = e[2] >= 0.5 ? COL.cyan : COL.crimson, m = k * (e[2] >= 0.5 ? 1 : 0.7);
+    const c = e[2] >= 0.5 ? COL.live : COL.crimson, m = k * (e[2] >= 0.5 ? 1 : 0.7);
     wPush(tw, e[5].x, e[5].y, e[5].z, c.r * m, c.g * m, c.b * m);
   }
   wEnd(G.trails);
@@ -594,11 +596,11 @@ function renderDynamic(dt, nowMs) {
     if (!S.live) continue;
     const locked = id === lockId;
     const b = (locked ? 1.0 : 0.62) * a;
-    if (locked) wPush(sw, o.disp.x, o.disp.y, o.disp.z, COL.cyan.r * b * 1.4, COL.cyan.g * b * 1.4, COL.cyan.b * b * 1.4);
+    if (locked) wPush(sw, o.disp.x, o.disp.y, o.disp.z, COL.live.r * b * 1.4, COL.live.g * b * 1.4, COL.live.b * b * 1.4);
     else wPush(sw, o.disp.x, o.disp.y, o.disp.z, b, b, b * 1.05);
     for (let j = 1; j <= 6; j++) {      // a short comet tail: where it was over the last few seconds
       const m = 0.3 * Math.pow(0.72, j) * a;
-      wPush(tl, o.disp.x - o.vel.x * j * 0.85, o.disp.y - o.vel.y * j * 0.85, o.disp.z - o.vel.z * j * 0.85, m * 0.8, m * 0.95, m);
+      wPush(tl, o.disp.x - o.vel.x * j * 0.85, o.disp.y - o.vel.y * j * 0.85, o.disp.z - o.vel.z * j * 0.85, m * 0.93, m * 0.96, m);
     }
   }
   wEnd(G.sats); wEnd(G.tails);
@@ -623,11 +625,11 @@ function renderDynamic(dt, nowMs) {
   } else if (BEAM.alpha > 0.05) BEAM.hiddenAt = nowMs;
   BEAM.alpha += ((showBeam ? 1 : 0) - BEAM.alpha) * (1 - Math.exp(-dt / 0.22));
   const vis = BEAM.alpha > 0.01;
-  G.beam.visible = G.beamGlow.visible = G.beamHalo.visible = G.pulses.visible = vis;
+  G.beam.visible = G.beamGlow.visible = G.beamHalo.visible = vis; G.pulses.visible = vis && !CALM.matches;
   if (vis) {
     setSegment(G.beam, BEAM_FROM, BEAM.tip); setSegment(G.beamGlow, BEAM_FROM, BEAM.tip);
     const k = S.view === "fusion" ? Math.min(1, fade / 0.2) : 0;      // FUSION: the beam shifts to magenta in rain
-    BEAM.color.copy(COL.cyan).lerp(COL.magenta, k);
+    BEAM.color.copy(COL.live).lerp(COL.magenta, k);
     G.beam.material.color.copy(BEAM.color).lerp(COL.white, 0.55 * (1 - k));
     G.beam.material.opacity = BEAM.alpha * (1 - 0.5 * k);
     G.beamGlow.material.color.copy(BEAM.color);
@@ -689,7 +691,7 @@ function renderDish(dt, nowMs) {
     q.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, V1);
     G.plate.quaternion.slerp(q, 1 - Math.exp(-dt / 0.5));
   }
-  const ph = (nowMs / 2600) % 1;      // a slow sonar ping around the dish while it's live
+  const ph = CALM.matches ? 0.4 : (nowMs / 2600) % 1;      // a slow sonar ping around the dish while it's live
   G.ping.visible = S.connected && !S.dishError;
   G.ping.scale.setScalar(2 + ph * 16);
   G.ping.material.opacity = 0.45 * (1 - ph) * (1 - ph);
@@ -709,7 +711,7 @@ function updateHud(f) {
   const [word, cls] = sq == null ? ["—", ""] : sq >= 0.8 ? ["Strong", "good"] : sq >= 0.5 ? ["Good", "ok"] : sq >= 0.25 ? ["Weak", "warn"] : ["Poor", "bad"];
   const bar = $("sig-bar");
   bar.style.width = `${Math.round((sq ?? 0) * 100)}%`;
-  bar.style.background = `var(--${cls === "good" ? "green" : cls === "ok" ? "cyan" : cls === "warn" ? "amber" : "crimson"})`;
+  bar.style.background = `var(--${cls === "good" ? "good" : cls === "ok" ? "text" : cls === "warn" ? "amber" : "crimson"})`;
   set("sig-word", sq == null ? "—" : `${word} · ${Math.round(sq * 100)}%`, `chip-word ${cls}`);
   let n = 0; for (const o of S.sats.values()) if (!o.gone) n++;
   set("sats-count", String(n), "chip-big");
@@ -725,9 +727,9 @@ function updateHud(f) {
     : "<b>No rain fade right now</b><span>When rain crosses your dish's beam, it shows up here as glowing streaks over the live radar map. Rain detection is still experimental.</span>");
 
   // details (the engineer's view)
-  set("t-lock", L ? L.name : "none right now", L ? "cyan" : "");
+  set("t-lock", L ? L.name : "none right now", L ? "live" : "");
   set("t-err", L ? `${L.err_deg.toFixed(1)}° off (next best ${L.runner_up_deg?.toFixed(0) ?? "—"}°) · ${L.range_km.toFixed(0)} km away, ${L.el.toFixed(0)}° up` : "—",
-      L ? (L.err_deg < 2 ? "cyan" : L.err_deg < 4 ? "amber" : "crimson") : "");
+      L ? (L.err_deg < 2 ? "good" : L.err_deg < 4 ? "amber" : "crimson") : "");
   set("t-sq", d.signal_quality != null ? `${(d.signal_quality * 100).toFixed(0)}% now · ${sq != null ? (sq * 100).toFixed(0) : "—"}% 10 s median` : "—");
   set("t-gps", `${d.gps_sats ?? "—"} sats${d.gps_valid ? "" : " (invalid)"}`);
   set("t-dish", d.az != null ? `faces ${compass(d.az)} (${d.az.toFixed(0)}°), tilted ${d.el.toFixed(0)}° up` : "—");
@@ -737,7 +739,7 @@ function updateHud(f) {
   const nowTxt = !smp ? "" : smp.norm_fade != null ? ` · now ${(smp.norm_fade * 100).toFixed(1)}%` : smp.src === "learning" ? " · learning" : " · beam blocked";
   set("t-fade", `${(mf * 100).toFixed(1)}% (10 min)${nowTxt}`, mf > 0.15 ? "crimson" : mf > 0.05 ? "amber" : "");
   set("t-base", `${base.mode === "manual" ? "set by you" : base.mode} · ${(base.global * 100).toFixed(0)}% from ${base.clear_samples.toLocaleString()} clear readings`,
-      base.mode === "manual" ? "cyan" : "");
+      base.mode === "manual" ? "brand" : "");
   set("t-sats", `${f.map.observed.toLocaleString()} spots${S.blockedPct != null ? ` · ${S.blockedPct}% blocked` : ""}`);
   const ol = $("handoffs");
   ol.replaceChildren(...[...(f.handoffs || [])].reverse().slice(0, 6).map((x) => {
@@ -760,7 +762,7 @@ function story(nowMs) {
     const smp = f.storm.sample;      // only when the beam's cell is one the map shows as blocked (red), not merely unmapped
     const blocked = smp?.src === "obstructed" && (S.envByCell?.get(smp.cell) ?? 1) <= 0.3;
     const below = belowText(S.sats.get(f.lock.norad_id));
-    return ["Tracking now", "", f.lock.name,
+    return ["Tracking now", "live", f.lock.name,
       `Your dish is beaming to this satellite, <b>${Math.round(f.lock.range_km).toLocaleString()} km</b> away to the ${compass(f.lock.az)}.` +
       (below ? ` Right now it's ${esc(below)}.` : "") + ` Next switch in ${next}.` +
       (blocked ? " Your sky map shows trees or roof in that direction." : "")];
@@ -821,7 +823,7 @@ function drawPreview(sw, tl, nowMs) {
     else wPush(sw, s.p.x, s.p.y, s.p.z, b, b, b * 1.05);
     for (let j = 1; j <= 6; j++) {
       const m = 0.3 * Math.pow(0.72, j) * a;
-      wPush(tl, s.p.x - s.dir.x * j * 0.06, s.p.y - s.dir.y * j * 0.06, s.p.z - s.dir.z * j * 0.06, m * 0.8, m * 0.95, m);
+      wPush(tl, s.p.x - s.dir.x * j * 0.06, s.p.y - s.dir.y * j * 0.06, s.p.z - s.dir.z * j * 0.06, m * 0.93, m * 0.96, m);
     }
   }
 }
@@ -843,7 +845,7 @@ function updateOthers(list) {
     if (!o) { o = { disp: p.clone() }; OTHERS.set(s.norad_id, o); }
     Object.assign(o, { p, group: s.group, name: s.label || s.name, az: s.az, el: s.el, range_km: s.range_km, alt_km: s.alt_km, label: s.label });
     if (s.label && !o.sprite) {
-      o.sprite = makeLabel(s.label, { color: "#0b1626", bg: "rgba(236,242,250,0.92)", px: 11, weight: 700, anchorY: -0.5 });
+      o.sprite = makeLabel(s.label, { color: "#0b0d0f", bg: "rgba(243,245,246,0.92)", px: 11, weight: 700, anchorY: -0.5 });
       scene.add(o.sprite);
     }
   }
@@ -865,8 +867,8 @@ function renderOthers(dt) {
 }
 // ---------------------------------------------------------------- aircraft (a USB ADS-B receiver on the Mac, or the optional online feed)
 // Each frame lists the planes it hears: where they are and where they'll be in 15 s, so they glide between frames.
-const PLANE_COL = { plane: new THREE.Color("#8dffb0"), mil: new THREE.Color("#ff6a5c"), anon: new THREE.Color("#c9a2ff"), heli: new THREE.Color("#ffd84d") };
-const PLANE_LABEL = { plane: ["#06210f", "rgba(141,255,176,0.92)"], mil: ["#2a0603", "rgba(255,120,104,0.94)"], anon: ["#1a0b33", "rgba(201,162,255,0.94)"], heli: ["#2b2000", "rgba(255,216,77,0.95)"] };
+const PLANE_COL = { plane: new THREE.Color("#8fb8ff"), mil: new THREE.Color("#ff6a5c"), anon: new THREE.Color("#c9a2ff"), heli: new THREE.Color("#ffd84d") };
+const PLANE_LABEL = { plane: ["#07142b", "rgba(143,184,255,0.94)"], mil: ["#2a0603", "rgba(255,120,104,0.94)"], anon: ["#1a0b33", "rgba(201,162,255,0.94)"], heli: ["#2b2000", "rgba(255,216,77,0.95)"] };
 const PF = ["hex", "call", "az", "el", "az2", "el2", "dist_km", "alt_ft", "gs_kt", "kind", "cat", "src", "squawk", "track", "vrate_fpm", "ground_km", "heli", "reg", "model", "owner", "why"];
 const PLANE_LEAD = 15;
 const PLANES = new Map();
@@ -928,7 +930,7 @@ function renderPlanes(dt, nowMs) {
     V3b.copy(o.p2).sub(o.p0).multiplyScalar(f).add(o.p0).setLength(R);
     o.disp.lerp(V3b, k);
     const c = PLANE_COL[planeLook(o)] || PLANE_COL.plane, pin = S.pinnedPlane === o.hex;
-    const strobe = (nowMs + o.phase) % 1300 < 90 ? 1.9 : 1, b = (pin ? 1.7 : 1.05) * strobe;
+    const strobe = !CALM.matches && (nowMs + o.phase) % 1300 < 90 ? 1.9 : 1, b = (pin ? 1.7 : 1.05) * strobe;
     wPush(w, o.disp.x, o.disp.y, o.disp.z, Math.min(1, c.r * b), Math.min(1, c.g * b), Math.min(1, c.b * b));
     // a short fading wake behind it, along its track
     V3b.copy(o.p2).sub(o.p0).multiplyScalar(0.35);
@@ -998,14 +1000,14 @@ function planesNote() {
   el.textContent = !rx || rx.state === "none" ? NO_PLANES
     : rx.state === "waiting" || rx.state === "offline" ? planesWait(rx)
     : rx.state === "quiet" ? `Receiver on; no planes with a position in range right now${rx.heard ? ` (${rx.heard} heard)` : ""}.`
-    : `${rx.count} in range${rx.demo ? " (demo)" : ""}. Green: airliners and private planes · red: military · purple: unidentified · yellow: helicopters.${rx.via === "adsb.fi" ? " From adsb.fi." : ""}`;
+    : `${rx.count} in range${rx.demo ? " (demo)" : ""}. Blue: airliners and private planes · red: military · purple: unidentified · yellow: helicopters.${rx.via === "adsb.fi" ? " From adsb.fi." : ""}`;
 }
 const NO_PLANES = window.__skyDemo ? "The live demo doesn't include aircraft. With your own Sky Dome server, planes and helicopters near you show up here." : "Needs a USB ADS-B receiver plugged into the Mac (about $35), or PLANES_ONLINE=1 in its .env to ask adsb.fi, a free online feed, about your area (rounded to 10 km).";
 const planesWait = (rx) => (rx.state === "offline" ? "The online aircraft feed isn't answering right now. Trying again shortly." : "Asking adsb.fi what's around you…");
 let geoFlash = 0;
 function flashGeo(nowMs) {           // the lesson's "show me": pulse the TV-satellite belt for a few seconds
   if (!G.geo || !geoFlash) return;
-  const on = nowMs < geoFlash, k = 0.5 + 0.5 * Math.sin(nowMs / 160);
+  const on = nowMs < geoFlash, k = CALM.matches ? 0.8 : 0.5 + 0.5 * Math.sin(nowMs / 160);
   for (const c of G.geo.children) {
     if (!c.material || c.isSprite) continue;
     c.userData.op0 ??= c.material.opacity;
@@ -1044,17 +1046,17 @@ function act(name, arg) {
     setCam("orbit"); setView("sky"); S.layers.planes = true; $("chk-planes").checked = true;
     const rx = S.frame?.planes_rx;
     toast(!rx || rx.state === "none" ? `<b>No aircraft yet.</b> ${NO_PLANES}` : rx.state === "waiting" || rx.state === "offline" ? planesWait(rx)
-      : `<b>${rx.count} airplanes</b> in range. Green: airliners and private planes · red: military · purple: unidentified · yellow: helicopters. Tap one for its altitude and speed.`, 11000);
+      : `<b>${rx.count} airplanes</b> in range. Blue: airliners and private planes · red: military · purple: unidentified · yellow: helicopters. Tap one for its altitude and speed.`, 11000);
   }
   else if (name === "tab") EX.open(arg);
   else if (name === "geo") {
     EX.close(); setCam("orbit"); setView("sky"); S.layers.geo = true; $("chk-geo").checked = true;
     geoFlash = performance.now() + 5000;
-    toast("<b>The orange dashed arc</b> is where TV satellites hang, 35,786 km up over the equator. Your dish keeps its beam well away from it, so in the northern half of the world it mostly looks north.");
+    toast("<b>The pale yellow dashed arc</b> is where TV satellites hang, 35,786 km up over the equator. Your dish keeps its beam well away from it, so in the northern half of the world it mostly looks north.");
   } else if (name === "slot") {
     EX.close(); setCam("orbit"); setView("sky");
     const t = nowServer(), at = new Date((t + slotLeft(t)) * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
-    toast(`Watch the cyan beam: the next switch is at <b>${at}</b>, then every 15 seconds (:12, :27, :42 and :57 past each minute). When a satellite slides low, the network hands your dish to a better one.`, 16000);
+    toast(`Watch the green beam: the next switch is at <b>${at}</b>, then every 15 seconds (:12, :27, :42 and :57 past each minute). When a satellite slides low, the network hands your dish to a better one.`, 16000);
   }
 }
 
@@ -1135,8 +1137,8 @@ function buildPlaces(meta) {
     const water = p.kind === "w";
     if (!water) dots.push(pos.x, pos.y, pos.z);
     if (!p.major) continue;
-    const l = makeLabel(p.name.replace(/^the /, ""), water ? { color: "#3e6d94", px: 10, weight: 500 }
-      : { color: "#8ea2b7", px: 10, weight: 600, anchorY: -0.35 });
+    const l = makeLabel(p.name.replace(/^the /, ""), water ? { color: "#7d858c", px: 10, weight: 500 }
+      : { color: "#a6acb2", px: 10, weight: 600, anchorY: -0.35 });
     l.position.copy(pos); G.places.add(l);
     // when labels collide, keep the bigger place (water names give way first)
     PLACE_LABELS.push({ sp: l, pri: labelPriority(p) });
@@ -1145,7 +1147,7 @@ function buildPlaces(meta) {
   const c = document.createElement("canvas"); c.width = c.height = 32;
   { const x = c.getContext("2d"); x.fillStyle = "#fff"; x.beginPath(); x.arc(16, 16, 13, 0, Math.PI * 2); x.fill(); }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(dots, 3));
-  G.places.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x7f93a8, size: 1.8 * pixelRatio, sizeAttenuation: false,
+  G.places.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x8d949b, size: 1.8 * pixelRatio, sizeAttenuation: false,
     map: new THREE.CanvasTexture(c), alphaTest: 0.4, transparent: true, opacity: 0.8, depthWrite: false })));
 }
 const PLACE_LABELS = [];
@@ -1241,17 +1243,31 @@ if (window.__skyApp?.haptics) {
   $("chk-haptic").checked = loadPrefs().haptics !== false;
   $("chk-haptic").addEventListener("change", (e) => { savePrefs({ haptics: e.target.checked }); if (e.target.checked) haptic("switch"); });
 }
+// Night vision keeps only the red in each colour. Copper has far more of it than the blues this mode was tuned
+// for, so the glass, rim and ground go back to those dim tones while it's on.
+function redScene(on) {
+  const u = G.shell.material.uniforms;
+  u.glass.value.set(on ? "#3a86c8" : "#7f868d"); u.rim.value.set(on ? "#000000" : "#e0935a");
+  COL.horizon.set(on ? "#0b1728" : "#101316");
+  G.rim.material.color.set(on ? 0x9cc4e4 : 0xe0935a); G.rim.material.opacity = on ? 0.55 : 0.42;
+  G.pad.material.color.setScalar(on ? 0.06 : 1);
+  const g = G.ground.material.uniforms, s = G.sky.material.uniforms;
+  g.cRing.value.set(on ? 0.05 : 0.085, 0.088, 0.092); g.cPool.value.set(on ? 0.012 : 0.018, 0.019, 0.02);
+  g.cNear.value.set(on ? "#0a121d" : "#0b0d0f"); s.cTop.value.set(on ? "#01030a" : "#020303"); s.cLow.value.set(on ? "#05080f" : "#060708");
+  COL.dim.set(on ? "#2a3a4c" : "#33383d");
+}
 function setRed(on, save = true) {
+  redScene(on);
   document.documentElement.classList.toggle("red", on);
   $("chk-red").checked = on;
-  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = on ? "#000000" : "#04070d";
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = on ? "#000000" : "#060708";
   if (window.__skyApp?.redCamera) window.webkit?.messageHandlers?.skydome?.postMessage({ type: "red", on });   // tint Sky Finder's camera too
   if (save) savePrefs({ red: on });
 }
 $("chk-red").addEventListener("change", (e) => setRed(e.target.checked));
 function restorePrefs() {
   const p = loadPrefs();
-  if (!p.seenAll) setTimeout(() => {          // once per device: where everything lives
+  if (!p.seenAll && !window.__skyEmbed) setTimeout(() => {          // once per device: where everything lives
     if (EX.exploring || !$("toast").classList.contains("hidden")) return;
     toast("<b>New:</b> airplanes, Find, Sky later, night vision and more. Tap here (or <b>✦ Explore → All</b>) to see everything Sky Dome can do.", 12000, "all");
     savePrefs({ seenAll: true });
@@ -1395,7 +1411,7 @@ function setOffset() {
 }
 function easeLift(dt) {
   if (EX?.ar) return;
-  if (Math.abs(liftGoal - viewLift) < 0.5) { if (viewLift !== liftGoal) { viewLift = liftGoal; setOffset(); } return; }
+  if (CALM.matches || Math.abs(liftGoal - viewLift) < 0.5) { if (viewLift !== liftGoal) { viewLift = liftGoal; setOffset(); } return; }
   viewLift += (liftGoal - viewLift) * (1 - Math.exp(-dt / 0.35));
   setOffset();
 }
@@ -1430,7 +1446,7 @@ function frameOnce(nowMs) {
   easeLift(dt);
   updateStory(nowMs);
   if (!EX.ar) {
-    controls.autoRotate = S.layers.spin && camName === "orbit" && !camAnim && S.pinned == null && !EX.exploring && nowMs - lastInteract > 12000;
+    controls.autoRotate = S.layers.spin && !CALM.matches && camName === "orbit" && !camAnim && S.pinned == null && !EX.exploring && nowMs - lastInteract > 12000;
     controls.update(dt);
   }
   const dist = camera.position.length();
@@ -1438,7 +1454,19 @@ function frameOnce(nowMs) {
   G.skybox.position.copy(camera.position);
   renderer.render(scene, camera);
 }
-function loop(now) { frameOnce(now); requestAnimationFrame(loop); }
+// Draw only while someone can see it: browsers stop animation frames in a hidden tab, but not in an iframe
+// that's scrolled out of view, so watch for that too. window.__skyPaused also holds the demo's own clock.
+let raf = 0, onScreen = true;
+function loop(now) { frameOnce(now); raf = requestAnimationFrame(loop); }
+function runOrPause() {
+  const go = onScreen && !document.hidden;
+  window.__skyPaused = !go;
+  if (go && !raf) { lastMs = performance.now(); dispatchEvent(new Event("skydome:resume")); raf = requestAnimationFrame(loop); }
+  else if (!go && raf) { cancelAnimationFrame(raf); raf = 0; }
+}
+document.addEventListener("visibilitychange", runOrPause);
+if (window.self !== window.top) new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; runOrPause(); }).observe(canvas);
+
 
 buildStatic();
 EX = initExplore({ PLANES, PLANE_FILTERS, setPlaneFilter, planeName, planeIcon, planeLook, pinPlane, planesWait, NO_PLANES, setCam, THREE, S, G, scene, camera, controls, renderer, R, azel, fatLine, makeLabel, setLabel, pointsLayer,
@@ -1472,15 +1500,25 @@ camera.position.copy(CAMS.orbit.pos).multiplyScalar(camScale()); camFit = camSca
 setView("sky");
 restorePrefs();
 try {
-  if (!localStorage.getItem("skydome.introSeen")) toggleIntro(true);
+  if (!localStorage.getItem("skydome.introSeen") && !window.__skyEmbed) toggleIntro(true);
   if (localStorage.getItem("skydome.details") === "1") { $("details").classList.remove("hidden"); $("details-toggle").setAttribute("aria-expanded", "true"); }
 } catch { /* private mode */ }
 connect();
 loadMeta().catch(console.error);
 loadHistory().catch(console.error);
 loadSkymap();
-setInterval(loadSkymap, 30000);
-requestAnimationFrame(loop);
+setInterval(() => { if (!window.__skyPaused) loadSkymap(); }, 30000);
+runOrPause();
+
+// Inside another page (?embed=1): scrolling past must scroll that page. Vertical swipes go to it, sideways ones
+// turn the dome; the wheel zooms only after a click on the dome, until the pointer leaves.
+if (window.__skyEmbed && window.self !== window.top) {
+  canvas.style.touchAction = "pan-y";
+  const zoom = (on) => { controls.enableZoom = on; GLOBE.zoomable(on); };
+  zoom(false);
+  canvas.addEventListener("pointerdown", () => zoom(true));
+  document.documentElement.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") zoom(false); });
+}
 
 // ---- iPhone pairing (only on this Mac: the tailnet listener never serves /api/pair) ----
 if (["127.0.0.1", "localhost"].includes(location.hostname) && !window.__skyDemo) {

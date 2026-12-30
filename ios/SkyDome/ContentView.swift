@@ -30,14 +30,16 @@ struct ContentView: View {
                     Button { showPanel = true } label: {
                         Image(systemName: "antenna.radiowaves.left.and.right")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(Color.copper)
                             .frame(width: 38, height: 38)
                             .background(.black.opacity(0.55), in: Circle())
                             .overlay(Circle().stroke(.white.opacity(0.12)))
+                            .frame(width: 44, height: 44)      // the circle stays 38; the tap area is a full 44
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Dome status and settings")
-                    .padding(.trailing, 12)
-                    .padding(.top, 6)
+                    .padding(.trailing, 9)
+                    .padding(.top, 3)
                 }
             } else {
                 PairingIntroView()
@@ -81,7 +83,7 @@ struct ContentView: View {
         case .ready:
             EmptyView()
         case .loading:
-            ProgressView().tint(.cyan).frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView().tint(.copper).frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unauthorized:
             MessageCard(icon: "key.slash", title: "Key rejected",
                         detail: "The server didn't accept this iPhone's key. Show the pairing code on the Mac again and scan it.",
@@ -102,10 +104,10 @@ struct MessageCard: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 30)).foregroundStyle(.cyan)
+            Image(systemName: icon).font(.system(size: 30)).foregroundStyle(Color.copper)
             Text(title).font(.headline.monospaced())
             Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button(action.0, action: action.1).buttonStyle(.borderedProminent).tint(.cyan).foregroundStyle(.black)
+            Button(action.0, action: action.1).buttonStyle(.borderedProminent).tint(.copper).foregroundStyle(Color.onCopper)
         }
         .padding(22)
         .frame(maxWidth: 320)

@@ -9,6 +9,8 @@ trains, and rain fade over NEXRAD radar. Open it in a browser on the Mac, or on 
 Sky Dome is an independent project, not affiliated with or endorsed by SpaceX or Starlink. Starlink is a
 trademark of SpaceX.
 
+Made by [Hexxed](https://hexxed.us).
+
 - [Privacy](https://gitmealez.github.io/sky-dome/privacy.html): no accounts, no analytics; everything stays
   on your Mac and your phone.
 - Questions, bugs and ideas: in the app, tap the antenna button, then **Send feedback** (no account needed), or [open an issue](https://github.com/Gitmealez/sky-dome/issues/new/choose).
@@ -215,15 +217,21 @@ The phone reaches the Mac over Tailscale: `tailscale serve --bg --https=9443 htt
   backyard and dish hop between satellites every 15 s. Tonight, Trees & roof and the dish's day come from
   `web/demo/data.json`, made by `.venv/bin/python tools/make_demo.py` with the server's own code (it refuses
   a spot within 300 km of the real dish; rerun it now and then to refresh the orbits). Nothing in the demo
-  is captured from the live server. Try it in a browser at http://127.0.0.1:8000/?demo=1. The release
+  is captured from the live server. Try it in a browser at http://127.0.0.1:8000/?demo=1
+  (`&madeup=1` keeps it on the made-up dish). The release
   checks in `build.sh` stop if the demo is missing or its spot is near the dish. No pushes in the demo.
+
+- **On another website:** `web/` runs from any folder of a plain web host; every path in it is relative and
+  three.js is included. `sh tools/make_embed.sh` checks it and copies it to `dist/sky-dome-embed/`. Point an
+  iframe at `sky-dome/?embed=1`: the made-up dish only, no relay, no server requests, no first-run help or
+  news banner. It pauses while scrolled out of view, and the wheel zooms only after a click.
 
 ## Setup facts
 
 - Dish gRPC: `192.168.100.1:9200` (`DISH_ADDR`). With your own router in bypass mode, add a route to the dish,
   e.g. `sudo networksetup -setadditionalroutes "Ethernet" 192.168.100.1 255.255.255.255 <router IP>`.
 - `.env` (gitignored; see `.env.example`): `LAT`, `LON`, `ALT_M`, `DISH_ADDR`, `SKY_TOKEN`, `PUBLIC_URL`.
-- Python 3.11 venv via `uv` (`requirements.txt`). Three.js 0.170 loads from jsDelivr (no build step).
+- Python 3.11 venv via `uv` (`requirements.txt`). Three.js 0.170.0 is in `web/vendor/three` (MIT; no build step).
 
 ## Map calibration (`calibrate_frame.py`)
 

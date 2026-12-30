@@ -74,7 +74,7 @@ export function initGame(K) {
     else msg = `It picked <b>${esc(r.name)}</b>, ${Math.round(r.d)}° from yours, ${Math.round(r.el)}° up in the ${compass(r.az)}. ${r.pts ? `Close: +${r.pts}` : "No points"}`;
     $("game").innerHTML = `<div class="gm-head"><b>Guess the next satellite</b><span>Round ${G.round + (G.state === "guess" ? 1 : 0)} · <b>${G.score}</b> pts${G.streak > 1 ? ` · streak ${G.streak}` : ""}</span><button id="gm-stop" class="round" aria-label="Stop the game">✕</button></div>
       <div class="gm-msg ${r ? `gm-${r.kind}` : ""}">${msg}</div>
-      <div class="dim tiny">Hint: it likes satellites high up, away from red (blocked) sky and the orange TV belt. Best ${best.score || 0} pts · ${best.bullseyes || 0} bullseyes in ${best.rounds || 0} rounds.</div>`;
+      <div class="dim tiny">Hint: it likes satellites high up, away from red (blocked) sky and the yellow TV belt. Best ${best.score || 0} pts · ${best.bullseyes || 0} bullseyes in ${best.rounds || 0} rounds.</div>`;
     $("gm-stop").onclick = stop;
   }
   addEventListener("resize", () => G.on && place());

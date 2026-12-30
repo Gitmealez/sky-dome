@@ -64,7 +64,7 @@ struct DomeWebView: UIViewRepresentable {
         /// On an error, drop the old page too, so a stale stream never shows under the error card.
         private func blank(_ web: WKWebView) {
             web.stopLoading()
-            web.loadHTMLString("<html><body style='background:#050608'></body></html>", baseURL: nil)
+            web.loadHTMLString("<html><body style='background:#060708'></body></html>", baseURL: nil)
         }
 
         func load(_ web: WKWebView) {

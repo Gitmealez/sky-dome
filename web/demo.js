@@ -6,11 +6,15 @@
 // moves to that dish's area (rounded to about 10 km by the Mac) and follows its real satellite link. The relay
 // only carries the area, online, signal, the satellite it's on and recent switches; the sky is computed here.
 // Trees & roof, Tonight and the dish's day stay the made-up samples. ?madeup=1 skips the live feed.
-const ON = location.protocol === "skydome-demo:" || new URLSearchParams(location.search).has("demo");
+// ?embed=1 is the demo for another website's page (an iframe): always the made-up dish, no live feed, no
+// first-run guide or "New" note, and it doesn't trap the host page's scrolling (app.js). Any folder works.
+const Q = new URLSearchParams(location.search), EMBED = Q.has("embed");
+const ON = location.protocol === "skydome-demo:" || Q.has("demo") || EMBED;
 const LIVE_URL = "https://sky-dome-relay.oatmeal-hand.workers.dev";   // the live-demo relay (relay/); empty = always the made-up dish
 
 if (ON) {
   window.__skyDemo = true;
+  window.__skyEmbed = EMBED;
   document.documentElement.classList.add("demo");
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
   const realFetch = window.fetch.bind(window);
@@ -334,7 +338,7 @@ if (ON) {
     base = new Map(d.skymap.cells.map((c) => [c[0], c[1]]));
     observed = env.size;
     indexIds();
-  }).then(() => LIVE_URL && !new URLSearchParams(location.search).has("madeup") ? startLive() : null);
+  }).then(() => LIVE_URL && !EMBED && !Q.has("madeup") ? startLive() : null);
 
   // ---------------------------------------------------------------- the live demo (the developer's dish, via the relay)
   function indexIds() { idIndex = new Map(E.ids.map((id, i) => [id, i])); }
@@ -369,11 +373,11 @@ if (ON) {
     satsCache = null;
     window.__skyLive = true;
     document.documentElement.classList.add("live-demo");
-    setInterval(async () => { const n = await relay("/v1/live", 4000); if (n && !n.none && n.area) live = { ...n, got: Date.now() / 1000, staleSince: live.staleSince }; }, 10000);
+    setInterval(async () => { if (window.__skyPaused) return; const n = await relay("/v1/live", 4000); if (n && !n.none && n.area) live = { ...n, got: Date.now() / 1000, staleSince: live.staleSince }; }, 10000);
   }
   window.fetch = async (input, opt) => {
     const url = new URL(typeof input === "string" ? input : input.url, location.href);
-    if (!url.pathname.startsWith("/api/") || url.pathname.startsWith("/api/radar/")) return realFetch(input, opt);
+    if (!url.pathname.startsWith("/api/")) return realFetch(input, opt);
     await ready;
     const body = answer(url, opt);
     return new Response(JSON.stringify(body ?? { detail: "Not Found" }), { status: body ? 200 : 404, headers: { "content-type": "application/json" } });
@@ -385,9 +389,12 @@ if (ON) {
       this.readyState = 0;
       setTimeout(() => { this.readyState = 1; this.onopen?.({}); }, 0);   // "connected" at once: loading the live feed isn't "offline"
       ready.then(() => {
-        const tick = () => this.readyState === 1 && this.onmessage?.({ data: JSON.stringify(frame()) });
+        // nothing is worked out while the page is hidden or scrolled away (app.js says so); it catches up on return
+        const tick = () => this.readyState === 1 && !document.hidden && !window.__skyPaused && this.onmessage?.({ data: JSON.stringify(frame()) });
         tick();
         this.timer = setInterval(tick, 1000);
+        document.addEventListener("visibilitychange", tick);
+        addEventListener("skydome:resume", tick);
       });
     }
     send() {}

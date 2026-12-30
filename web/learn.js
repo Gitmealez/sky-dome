@@ -1,8 +1,8 @@
 // The Learn tab: the fleet right now, space weather, the satellites coming down, short lessons with a
 // "show me" each, and the guessing game. Everything here comes from the Mac (/api/fleet, /api/spaceweather),
 // which fetched the public sources itself.
-const STAGE = [["working", "Working", "#9fbcd6"], ["climbing", "New, climbing", "#5cff9d"], ["retiring", "Being lowered", "#ffb547"],
-  ["coming_down", "Coming down", "#ff4d6a"], ["off_shell", "Between shells", "#7d8796"]];
+const STAGE = [["working", "Working", "#b9c0c6"], ["climbing", "New, climbing", "#6ec1ff"], ["retiring", "Being lowered", "#ffc94d"],
+  ["coming_down", "Coming down", "#ff4d6a"], ["off_shell", "Between shells", "#7d858c"]];
 
 export const LESSONS = [
   { title: "Why your dish switches every 15 seconds", act: ["slot"], show: "Show me on the dome",
@@ -53,14 +53,14 @@ export function learnHTML(fleet, sw, H) {
 function swHTML(sw, H) {
   if (!sw) return `<h4>Space weather</h4><p class="dim">Space weather comes from your own server's live feed${window.__skyDemo ? ", so the demo doesn't have it" : "; it isn't in yet"}.</p>`;
   if (sw.pending) return `<h4>Space weather</h4><p class="dim">Fetching the latest from NOAA…</p>`;
-  const kp = sw.kp_now ?? 0, col = (k) => (k >= 7 ? "#ff4d6a" : k >= 5 ? "#ffb547" : "#3ee6ff");
+  const kp = sw.kp_now ?? 0, col = (k) => (k >= 7 ? "#ff4d6a" : k >= 5 ? "#ffc94d" : "#b9c0c6");
   const week = sw.kp_week || [], n = week.length;
   const bars = week.map(([, k], i) => `<rect x="${(i / n * 240).toFixed(1)}" y="${(44 - k / 9 * 44).toFixed(1)}" width="${(240 / n - 0.8).toFixed(1)}" height="${(k / 9 * 44).toFixed(1)}" fill="${col(k)}" opacity="0.85"/>`).join("");
   const days = (sw.forecast || []).map((f) => `${new Date(`${f.date}T12:00:00Z`).toLocaleDateString([], { weekday: "short" })} Kp ${f.kp_max.toFixed(1)}${f.g ? ` (G${f.g} storm)` : ""}`).join(" · ");
   const stormy = (sw.forecast || []).some((f) => f.g > 0) || (sw.g_now || 0) > 0;
   return `<h4>Space weather</h4>
     <div class="kp"><div class="kp-now"><b style="color:${col(kp)}">${kp.toFixed(1)}</b><span>Kp now<br>${H.esc(sw.level || "")}</span></div>
-      <svg viewBox="0 0 240 44" preserveAspectRatio="none" aria-label="Kp over the last week"><line x1="0" x2="240" y1="${44 - 5 / 9 * 44}" y2="${44 - 5 / 9 * 44}" stroke="#ffb547" stroke-dasharray="3 3" stroke-width="0.6" opacity="0.6"/>${bars}</svg></div>
+      <svg viewBox="0 0 240 44" preserveAspectRatio="none" aria-label="Kp over the last week"><line x1="0" x2="240" y1="${44 - 5 / 9 * 44}" y2="${44 - 5 / 9 * 44}" stroke="#ffc94d" stroke-dasharray="3 3" stroke-width="0.6" opacity="0.6"/>${bars}</svg></div>
     <p class="dim tiny">The last week, every 3 hours; the dashed line is storm level (Kp 5). Next days: ${days || "no forecast"}.${stormy ? " <b>A geomagnetic storm is expected.</b>" : ""}</p>
     <p>Kp measures how hard the Sun's wind is shaking Earth's magnetic field, from 0 (calm) to 9. In a storm the upper atmosphere heats up and swells, and low satellites feel much more drag. In February 2022 a fairly minor storm caught 49 freshly launched Starlinks in a very low orbit, and about 40 of them fell back and burned up. Since then new ones are dropped off higher. Big storms also push the northern lights much farther south than usual.</p>
     <p class="dim tiny">The Sun's radio brightness (F10.7) is ${sw.f107 ?? "?"}${sw.f107_90d ? `, against a 3-month average of ${sw.f107_90d}` : ""}: higher means a warmer, puffier upper atmosphere and more drag. Updated ${H.when(sw.fetched_at)}.</p>`;
